@@ -1,0 +1,31 @@
+# O projeto do TaskFlow no Argo CD (Módulo 02, etapa 2.6b): o LIMITE do que as aplicações dele podem fazer no cluster.
+#
+# O Argo CD aplica com uma ServiceAccount de administrador do cluster. Sem um projeto restrito (o `default` permite
+# tudo), um manifesto no repositório poderia criar um ClusterRoleBinding, mexer no kube-system ou instalar um CRD, e o
+# Argo CD aplicaria: o Git vira acesso de administrador. O projeto restringe de onde vem e para onde vai:
+#   - só este repositório;
+#   - só o namespace `taskflow`;
+#   - dos objetos SEM namespace, só os dois que o TaskFlow tem (o Namespace e a GatewayClass).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taskflow
+  namespace: argocd
+spec:
+  description: TaskFlow (Módulo 02)
+  sourceRepos:
+    - https://github.com/cassiocidrini/TaskFlow.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: taskflow
+  # Objetos de cluster (sem namespace) permitidos: a lista fechada do que os manifestos têm. Um ClusterRole num PR
+  # seria recusado pelo Argo CD na sincronização, mesmo mergeado
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+    - group: gateway.networking.k8s.io
+      kind: GatewayClass
+  # Dentro do namespace `taskflow`, qualquer tipo
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'

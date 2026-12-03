@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validação dos manifestos do Kubernetes (Módulo 02, 2.6a): `npm run k8s:validate`, e o job `manifests` do CI.
 #
-# Para cada ambiente (k8s/overlays/*): renderiza com o Kustomize e valida o resultado com o kubeconform contra o schema
+# Para cada ambiente (k8s/overlays/*) e para as definições do Argo CD (k8s/argocd): renderiza com o Kustomize e valida o resultado com o kubeconform contra o schema
 # OFICIAL da versão do cluster (1.37) e o dos CRDs usados (Gateway API). `-strict` reprova campo desconhecido: um
 # `readinesProbe` digitado errado, que o `kubectl apply` descartaria em silêncio (a probe não existiria), reprova aqui.
 #
@@ -24,3 +24,12 @@ for overlay in "$ROOT"/k8s/overlays/*/; do
     docker run --rm -i "$KUBECONFORM" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
       -schema-location "$K8S_SCHEMAS" -schema-location "$CRD_SCHEMAS" -
 done
+
+# As definições do Argo CD (2.6b): não passam pelo Kustomize (são aplicadas uma vez, no bootstrap), mas são validadas
+# do mesmo jeito, contra os schemas dos CRDs do Argo CD
+echo "== argocd"
+# `---` no começo de cada arquivo: sem ele, o `cat` juntaria dois arquivos num documento YAML só (erro de chave
+# repetida, pego na primeira execução)
+awk 'FNR == 1 { print "---" } { print }' "$ROOT"/k8s/argocd/*.yaml |
+  docker run --rm -i "$KUBECONFORM" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+    -schema-location "$K8S_SCHEMAS" -schema-location "$CRD_SCHEMAS" -

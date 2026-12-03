@@ -1,0 +1,45 @@
+# A aplicação TaskFlow no Argo CD (Módulo 02, etapa 2.6b): o cluster passa a SEGUIR o Git.
+#
+# O Argo CD renderiza `k8s/overlays/local` da `main` (com o Kustomize, nativo nele), compara com o cluster e aplica a
+# diferença, a cada poucos minutos e quando alguém aperta "Refresh". O mesmo laço de reconciliação do Deployment
+# (2.1), um nível acima: o "estado desejado" deixa de ser o que alguém aplicou e passa a ser o que está na `main`.
+#
+#   o deploy vira um merge          um PR mergeado na `main` chega ao cluster sem `kubectl apply`
+#   o drift some sozinho            `selfHeal`: um `kubectl scale` à mão é desfeito em segundos
+#   o que sai do Git sai do cluster `prune`: o ConfigMap de um hash antigo é apagado (o órfão da 2.6a)
+#
+# Aplicada UMA vez, à mão (`kubectl apply -f k8s/argocd/`): é o ponto de partida (bootstrap). Daí em diante, quem
+# aplica é o Argo CD. Os Secrets continuam fora do Git: o Argo CD não os conhece nem os apaga.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow
+  namespace: argocd
+spec:
+  project: taskflow
+  source:
+    repoURL: https://github.com/cassiocidrini/TaskFlow.git
+    # A `main`, e não um commit fixo: o ambiente local segue o que foi mergeado. O digest da imagem, esse sim, é fixo
+    # no overlay: a branch diz QUAL versão dos manifestos; o digest, QUAL imagem
+    targetRevision: main
+    path: k8s/overlays/local
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      # Apaga do cluster o que saiu do Git (só o que o Argo CD aplicou: o que foi criado à mão, como os Secrets e as
+      # cargas de medição, ele não conhece e não toca)
+      prune: true
+      # Desfaz mudança feita direto no cluster: o Git é a única fonte da verdade
+      selfHeal: true
+    syncOptions:
+      # Apagar por último, depois de o resto estar sincronizado: um ConfigMap antigo só sai quando ninguém mais o usa
+      - PruneLast=true
+    # Falhou (o banco ainda subindo, um Job em andamento)? Tenta de novo, com espera crescente, em vez de ficar parado
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
