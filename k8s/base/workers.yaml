@@ -9,30 +9,12 @@
 #
 # SEM probes, por decisão (ADR-0014): um worker não recebe tráfego (readiness não tem o que decidir); o processo que
 # morre já é reiniciado pelo kubelet; um consumer travado sai do grupo quando a sessão do Kafka expira; e o travamento
-# que importa (lote preso, conexão pendurada) aparece no RESULTADO (backlog da outbox, lag do consumer), não numa
-# rota que só prova que o event loop responde.
+# que importa (lote preso, conexão pendurada) aparece no RESULTADO (backlog da outbox, lag do consumer).
 #
-# Os três Deployments repetem o mesmo bloco de segurança e configuração. Tirar a repetição (Kustomize) é a 2.6.
----
-# Configuração não sensível dos três processos. Os schemas do relay e dos consumers (src/config) a validam no boot, e o
-# test/unit/k8s-workers-manifest.spec.ts a valida no CI
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: taskflow-workers
-  namespace: taskflow
-  labels:
-    app.kubernetes.io/name: taskflow-workers
-    app.kubernetes.io/part-of: taskflow
-data:
-  NODE_ENV: production
-  LOG_LEVEL: info
-  OTEL_SDK_DISABLED: 'true'
-  # Só o bootstrap: o broker devolve o próprio endereço (kafka-0.kafka...) e o cliente segue por ele
-  KAFKA_BROKERS: kafka:9092
-  # Abaixo dos 30 s do terminationGracePeriodSeconds: o processo termina a mensagem (ou o lote) e sai sozinho, com
-  # log, antes do SIGKILL
-  SHUTDOWN_TIMEOUT_MS: '20000'
+# Aqui fica só o que DIFERE entre os três (nome, réplicas, comando). O que é igual (segurança, configuração, segredo,
+# recursos, imagem) está UMA vez em `workers-common.yaml`, aplicado pelo Kustomize a todo Deployment com o label
+# `app.kubernetes.io/component: worker` (2.6a). Este arquivo sozinho não é um manifesto completo: aplique sempre pelo
+# Kustomize (`kubectl apply -k k8s/overlays/local`).
 ---
 # O relay da outbox (Módulo 13.3). Duas réplicas SEM duplicar publicação: cada lote roda sob um advisory lock de
 # transação no Postgres (`pg_try_advisory_xact_lock`), e só uma réplica por vez publica. A outra é a reserva quente
@@ -43,6 +25,7 @@ metadata:
   namespace: taskflow
   labels:
     app.kubernetes.io/name: taskflow-relay
+    app.kubernetes.io/component: worker
     app.kubernetes.io/part-of: taskflow
 spec:
   replicas: 2
@@ -53,49 +36,15 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: taskflow-relay
+        app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: taskflow
     spec:
-      automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
       containers:
         - name: relay
-          # A imagem da API (commit 074de6f), por digest
-          image: ghcr.io/cassiocidrini/taskflow@sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
           command: ['node', 'dist/relay']
-          envFrom:
-            - configMapRef:
-                name: taskflow-workers
-          env:
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: taskflow-db
-                  key: password
-            - name: DATABASE_URL
-              value: postgresql://taskflow:$(POSTGRES_PASSWORD)@postgres:5432/taskflow
-          # Medido na 2.4 (cgroup, com eventos fluindo): pico de 115-124 MiB nos três workers, contra 183 MiB da API,
-          # que tem servidor HTTP. O request cobre o pico; o limit é 2× ele. Sem limit de CPU (ADR-0013)
-          resources:
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              memory: 256Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ['ALL']
-            readOnlyRootFilesystem: true
 ---
 # Consumer group `notifications` (Módulo 13.4): grava a notificação do dono da tarefa. Sem `PUSH_QUEUE_URL`, não
-# enfileira o push no SQS (`DisabledPushQueue`): não há SQS no cluster. Duas réplicas para 3 partições: o grupo divide
-# as partições entre elas (2 + 1)
+# enfileira o push no SQS (`DisabledPushQueue`): não há SQS no cluster. Duas réplicas para 3 partições (2 + 1)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -103,6 +52,7 @@ metadata:
   namespace: taskflow
   labels:
     app.kubernetes.io/name: taskflow-notifications
+    app.kubernetes.io/component: worker
     app.kubernetes.io/part-of: taskflow
 spec:
   replicas: 2
@@ -113,47 +63,15 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: taskflow-notifications
+        app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: taskflow
     spec:
-      automountServiceAccountToken: false
-      # No SIGTERM, o consumer termina a mensagem em andamento, commita e avisa o grupo que está saindo (LeaveGroup):
-      # o rebalance é imediato, sem esperar os 30 s de sessão
-      terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
       containers:
         - name: notifications
-          image: ghcr.io/cassiocidrini/taskflow@sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
           command: ['node', 'dist/notifications-consumer']
-          envFrom:
-            - configMapRef:
-                name: taskflow-workers
-          env:
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: taskflow-db
-                  key: password
-            - name: DATABASE_URL
-              value: postgresql://taskflow:$(POSTGRES_PASSWORD)@postgres:5432/taskflow
-          resources:
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              memory: 256Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ['ALL']
-            readOnlyRootFilesystem: true
 ---
-# Consumer group `reports` (Módulo 13.6a): mantém os números de cada projeto. Um grupo INDEPENDENTE do `notifications`:
-# lê o tópico inteiro, com o próprio offset. Uma réplica lê as 3 partições
+# Consumer group `reports` (Módulo 13.6a): mantém os números de cada projeto. Um grupo INDEPENDENTE do
+# `notifications`: lê o tópico inteiro, com o próprio offset. Uma réplica lê as 3 partições
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -161,6 +79,7 @@ metadata:
   namespace: taskflow
   labels:
     app.kubernetes.io/name: taskflow-reports
+    app.kubernetes.io/component: worker
     app.kubernetes.io/part-of: taskflow
 spec:
   replicas: 1
@@ -171,39 +90,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: taskflow-reports
+        app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: taskflow
     spec:
-      automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile:
-          type: RuntimeDefault
       containers:
         - name: reports
-          image: ghcr.io/cassiocidrini/taskflow@sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
           command: ['node', 'dist/reports-consumer']
-          envFrom:
-            - configMapRef:
-                name: taskflow-workers
-          env:
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: taskflow-db
-                  key: password
-            - name: DATABASE_URL
-              value: postgresql://taskflow:$(POSTGRES_PASSWORD)@postgres:5432/taskflow
-          resources:
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              memory: 256Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ['ALL']
-            readOnlyRootFilesystem: true

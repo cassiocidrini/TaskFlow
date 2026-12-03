@@ -22,6 +22,7 @@ funciona; os ADRs registram **por que** ela é assim e **quando** a decisão dei
 | [0014](0014-workers-sem-probes.md) | Workers (relay e consumers) sem probes no Kubernetes: a saúde de um worker é o resultado (backlog e lag) | Aceito | 02 (2.4) |
 | [0015](0015-gateway-api-com-envoy-gateway.md) | A entrada do cluster pela Gateway API (Envoy Gateway, canal standard), e não Ingress | Aceito | 02 (2.5) |
 | [0016](0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md) | Aceite de risco de vulnerabilidade com prazo, por ID e com análise de alcance (`tar`, `cross-spawn`) | Aceito | 03 |
+| [0017](0017-kustomize-para-os-manifestos.md) | Kustomize, e não Helm, para os manifestos do TaskFlow (base + overlays por ambiente) | Aceito | 02 (2.6a) |
 
 ## Formato
 

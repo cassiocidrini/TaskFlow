@@ -82,9 +82,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          # Por DIGEST, nunca por tag (Módulo 03, E.3): é exatamente a imagem que o smoke e o Trivy testaram, com
-          # proveniência atestada (commit 074de6f). Uma tag pode passar a apontar para outra imagem; o digest não
-          image: ghcr.io/cassiocidrini/taskflow@sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
+          # Por DIGEST, nunca por tag (Módulo 03, E.3), mas o digest NÃO fica aqui: vem do `images:` do overlay
+          # (k8s/overlays/*), um lugar só para a API, os três workers e a migração (2.6a). Cada ambiente promove o seu
+          image: ghcr.io/cassiocidrini/taskflow
           ports:
             - name: http
               containerPort: 3000

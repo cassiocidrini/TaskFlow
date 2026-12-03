@@ -64,6 +64,7 @@ flowchart LR
     E --> X
     E --> S
     E --> D
+    E --> K
     subgraph Q [job: quality]
         direction TB
         q1[tsc --noEmit] --> q2[oxlint] --> q3[testes unitários] --> q4["nest build +<br/>contrato da API"]
@@ -80,11 +81,15 @@ flowchart LR
     subgraph D [job: image]
         d1[hadolint] --> d2["build + smoke<br/>(Etapa E.1)"]
     end
-    Q --> M{5 verdes?}
+    subgraph K [job: manifests]
+        k1["Kustomize + kubeconform<br/>(Módulo 02, 2.6a)"]
+    end
+    Q --> M{6 verdes?}
     I --> M
     X --> M
     S --> M
     D --> M
+    K --> M
     M -->|sim| OK[merge liberado]
     M -->|não| NO[merge bloqueado]
 ```
@@ -104,6 +109,11 @@ entrar no de integração, pelos mesmos motivos da tabela: só ela paga o custo 
 um vermelho nela aponta direto para a mensageria. Com a 13.5, a suíte passou de ~19 s para ~54 s (~61 s com o `reports` da 13.6a, ~75 s com o redrive da 13.6c). Desde a 13.6d, o job de **integração** também testa as regras de alerta do Prometheus (`promtool test rules` num container): um alerta quebrado bloqueia o merge como um teste de código: o teste do DLT
 indisponível espera um timeout **real** do produtor (10 s), porque é a única forma de provar que a mensagem não sai da
 partição sem o ack.
+
+**O 6º job, `manifests` (Módulo 02, 2.6a).** Renderiza cada ambiente do Kustomize (`k8s/overlays/*`) e valida o
+resultado com o **kubeconform** contra o schema do Kubernetes 1.37 e o dos CRDs da Gateway API, em modo estrito (campo
+desconhecido reprova). Não precisa de Node nem de `npm ci`: só o checkout e duas imagens por digest, então é o job mais
+rápido. O mesmo script roda local: `npm run k8s:validate`.
 
 ---
 
@@ -370,6 +380,8 @@ O Dependabot lê `uses:`, Dockerfile e compose, mas não comandos dentro de `run
 | `hadolint/hadolint` | `ci.yml` (job `image`) | v2.15.1 |
 | `aquasec/trivy` | `ci.yml` (job `image`) | 0.76.2 |
 | `tufin/oasdiff` | `api-contract.yml` e `scripts/openapi/diff.mjs` (a mesma nos dois) | v1.37.0 |
+| `registry.k8s.io/kustomize/kustomize` | `scripts/k8s/validate-manifests.sh` (job `manifests`) | v5.8.1 (a mesma embutida no `kubectl` 1.37.2) |
+| `ghcr.io/yannh/kubeconform` | `scripts/k8s/validate-manifests.sh` | v0.8.0; os schemas por **commit** (`yannh/kubernetes-json-schema` e `datreeio/CRDs-catalog`), atualizar junto com a versão do cluster |
 | `postgres` | `scripts/docker/image-smoke.mjs`, `test/support/postgres-image.ts` e `k8s/base/postgres.yaml` (este por tag e digest) | 16.16 (o mesmo do compose) |
 
 ### Perguntas de entrevista
@@ -457,6 +469,7 @@ Ruleset "main" · enforcement: active · bypass: ninguém · alvo: ~DEFAULT_BRAN
    • Mudanças incompatíveis no contrato da API   (Módulo 14.3)
    • Imagem Docker (hadolint e smoke)            (Etapa E.1)
    • CodeQL                                      (Etapa E.2; publicado pelo code scanning, não pelas Actions)
+   • Manifestos do Kubernetes (Kustomize e kubeconform)   (Módulo 02, 2.6a)
 ```
 
 > Conferido pela API em 24/11/2026: 7 checks. O `CodeQL` entrou como *status check* (o check run que o code

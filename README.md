@@ -362,7 +362,7 @@ reproduzir, **problemas reais encontrados** e onde o resultado vive no código. 
 | Módulo | Tema | No projeto |
 |:-:|---|---|
 | [01](docs/modules/01-observabilidade.md) | Observabilidade (OpenTelemetry, Jaeger, Prometheus, Grafana) | `tracing.ts`, `common/logging/`, `common/correlation/`, `docker-compose.yml` |
-| [02](docs/modules/02-kubernetes.md) | Orquestração com Kubernetes (🚧 2.5 de 2.6) | `k8s/` (cluster kind; API com probes, recursos medidos e `securityContext`, rolling update sem erro medido com k6; Postgres e Kafka em StatefulSet, tópicos e migração como Job, relay e consumers da mesma imagem; entrada pela Gateway API, HPA, PDB e NetworkPolicy), a imagem do GHCR por digest |
+| [02](docs/modules/02-kubernetes.md) | Orquestração com Kubernetes (🚧 2.6a de 2.6) | `k8s/` (Kustomize: base + overlays `local` e `prod`, validados no CI; cluster kind; API com probes, recursos medidos e `securityContext`, rolling update sem erro medido com k6; Postgres e Kafka em StatefulSet, tópicos e migração como Job, relay e consumers da mesma imagem; entrada pela Gateway API, HPA, PDB e NetworkPolicy), a imagem do GHCR por digest |
 | [03](docs/modules/03-ci-cd-github-actions.md) | CI/CD com GitHub Actions | `.github/workflows/ci.yml` |
 | [04](docs/modules/04-modelagem-nosql-dynamodb.md) | Modelagem NoSQL (DynamoDB, single-table, GSI) | `scripts/dynamo/` |
 | [05](docs/modules/05-event-sourcing-cqrs.md) | Event Sourcing, CQRS e arquitetura | `src/modules/tasks/`, `src/events/` |

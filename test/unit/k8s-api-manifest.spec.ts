@@ -2,8 +2,8 @@
  * O manifesto da API no Kubernetes (`k8s/base`) é coerente com a aplicação (Módulo 02, etapa 2.3).
  *
  * Protege regras que cruzam ARQUIVOS e que nenhuma ferramenta confere sozinha:
- * - o ConfigMap passa no schema de ambiente da app: um valor inválido ali só apareceria como CrashLoopBackOff
- *   depois do deploy;
+ * - a configuração (`config/api.env`, que o Kustomize transforma no ConfigMap) passa no schema de ambiente da app: um
+ *   valor inválido ali só apareceria como CrashLoopBackOff depois do deploy;
  * - o orçamento do encerramento está em camadas, drenagem < watchdog < SIGKILL do kubelet. O schema já garante a
  *   primeira desigualdade, mas a segunda junta o ConfigMap (`SHUTDOWN_TIMEOUT_MS`) e o Deployment
  *   (`terminationGracePeriodSeconds`). Invertida, o kubelet mata o processo no meio da drenagem, sem log;
@@ -21,10 +21,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateEnv } from '../../src/config/env.schema';
+import { readEnvFile } from '../support/env-file';
 
 const K8S = join(__dirname, '..', '..', 'k8s', 'base');
 const api = readFileSync(join(K8S, 'api.yaml'), 'utf8');
-const config = readFileSync(join(K8S, 'config.yaml'), 'utf8');
 const autoscaling = readFileSync(join(K8S, 'autoscaling.yaml'), 'utf8');
 const networkPolicies = readFileSync(join(K8S, 'network-policies.yaml'), 'utf8');
 
@@ -37,13 +37,6 @@ function doc(file: string, kind: string, name: string): string {
   );
 }
 
-/** As chaves de `data:` do ConfigMap, como o `envFrom` as entrega ao container (sempre string). */
-function configMapData(): Record<string, string> {
-  const data = config.split(/^data:\s*$/m)[1] ?? '';
-  const entries = [...data.matchAll(/^ {2}([A-Z0-9_]+):\s*'?([^'\s]*)'?\s*$/gm)];
-  return Object.fromEntries(entries.map(([, key, value]) => [key, value]));
-}
-
 /** O `path` do httpGet de uma probe do container da API. */
 function probePath(probe: string): string | undefined {
   const block = api.split(new RegExp(`^\\s+${probe}:\\s*$`, 'm'))[1];
@@ -53,9 +46,9 @@ function probePath(probe: string): string | undefined {
 describe('manifesto da API no Kubernetes', () => {
   // Os segredos vêm de Secrets (fora do Git): aqui, só valores que passam no schema
   const secrets = { DATABASE_URL: 'postgresql://taskflow:x@postgres:5432/taskflow', JWT_SECRET: 'a'.repeat(32) };
-  const env = validateEnv({ ...configMapData(), ...secrets });
+  const env = validateEnv({ ...readEnvFile(join(K8S, 'config', 'api.env')), ...secrets });
 
-  it('o ConfigMap passa no schema de ambiente, em modo produção', () => {
+  it('a configuração (config/api.env) passa no schema de ambiente, em modo produção', () => {
     expect(env.NODE_ENV).toBe('production');
   });
 

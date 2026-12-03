@@ -127,3 +127,15 @@ jobs:
       # graceful shutdown (exit 0 em menos de 5 s)
       - name: Smoke da imagem (build + execução)
         run: npm run docker:smoke
+
+  # Manifestos do Kubernetes (Módulo 02, 2.6a): cada ambiente (k8s/overlays/*) renderizado pelo Kustomize e validado
+  # pelo kubeconform contra o schema oficial do Kubernetes 1.37 e o dos CRDs da Gateway API, em modo estrito (campo
+  # desconhecido reprova). Sem Node nem npm: só o checkout e duas imagens fixadas por digest (o script tem as versões).
+  # Depois do merge, adicionar este check (pelo NOME) às obrigatórias do Ruleset da main.
+  manifests:
+    name: Manifestos do Kubernetes (Kustomize e kubeconform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Renderizar e validar os ambientes
+        run: bash scripts/k8s/validate-manifests.sh

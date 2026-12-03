@@ -1,0 +1,51 @@
+# A base do TaskFlow no Kubernetes (Módulo 02, 2.6a): tudo o que é igual em qualquer ambiente. Não se aplica direto:
+# os overlays (k8s/overlays/local, k8s/overlays/prod) dizem QUAL imagem roda e o que muda em cada ambiente.
+#
+#   kubectl kustomize k8s/overlays/local          o YAML final, para ler ou revisar
+#   kubectl diff -k k8s/overlays/local            o que mudaria no cluster
+#   kubectl apply -k k8s/overlays/local           aplica
+#
+# Kustomize, e não Helm (ADR-0017): os arquivos continuam sendo YAML do Kubernetes, validáveis e legíveis como estão;
+# cada ambiente é uma lista de diferenças. Sem linguagem de template no meio, e embutido no kubectl.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - kafka.yaml
+  - kafka-topics-job.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - autoscaling.yaml
+  - workers.yaml
+  - gateway.yaml
+  - network-policies.yaml
+
+# ConfigMaps GERADOS a partir dos .env: o Kustomize acrescenta ao nome um hash do conteúdo (`taskflow-api-7k2f9…`) e
+# reescreve as referências (`envFrom`) nos Deployments. Mudou uma variável, mudou o nome, mudou o template do pod:
+# o rollout acontece sozinho. Antes (2.3, problema 10), mudar o ConfigMap não reiniciava ninguém.
+configMapGenerator:
+  - name: taskflow-api
+    namespace: taskflow
+    envs:
+      - config/api.env
+    options:
+      labels:
+        app.kubernetes.io/name: taskflow-api
+        app.kubernetes.io/part-of: taskflow
+  - name: taskflow-workers
+    namespace: taskflow
+    envs:
+      - config/workers.env
+    options:
+      labels:
+        app.kubernetes.io/name: taskflow-workers
+        app.kubernetes.io/part-of: taskflow
+
+# O bloco comum dos três workers, escrito uma vez (workers-common.yaml)
+patches:
+  - path: workers-common.yaml
+    target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/component=worker

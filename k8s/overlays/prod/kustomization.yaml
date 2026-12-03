@@ -1,0 +1,46 @@
+# O ambiente de PRODUÇÃO (Módulo 02, 2.6a): RENDERIZADO e VALIDADO no CI (job `manifests`), nunca aplicado: não há
+# um cluster de produção neste projeto, e este overlay não finge que há. Existe para mostrar como os ambientes
+# divergem, com cada diferença escrita e validada:
+#
+#   o que muda                      local (kind)                 prod
+#   escala (HPA)                    2 a 5 réplicas               3 a 10
+#   cargas de medição (k8s/load)    liberadas na NetworkPolicy   bloqueadas: só o Envoy chega à API
+#   versão da imagem                a mais nova (PR automático)  PROMOVIDA à mão, copiando o digest testado no local
+#
+# Promover = copiar o digest de k8s/overlays/local para cá num PR: a mesma imagem que rodou no local, byte a byte,
+# nunca um build novo.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/cassiocidrini/taskflow
+    digest: sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
+  - name: ghcr.io/cassiocidrini/taskflow-migrate
+    digest: sha256:40837ed73333c4a3f77be84d5dd44b6b4954ea568f8c8daa8550ae2e92728a77
+
+patches:
+  # Mais folga para o pico, e nunca menos de 3: com 3 nós (zonas), a queda de um ainda deixa 2 réplicas
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: taskflow-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 10
+  # Sem a liberação das cargas de medição: em produção, só o Envoy do Gateway chega à API. A posição 1 da lista `from`
+  # é a regra `component: load-test` (network-policies.yaml); o teste de manifesto confere que ela sumiu
+  - target:
+      kind: NetworkPolicy
+      name: taskflow-api
+    patch: |-
+      - op: test
+        path: /spec/ingress/0/from/1/podSelector/matchLabels/app.kubernetes.io~1component
+        value: load-test
+      - op: remove
+        path: /spec/ingress/0/from/1

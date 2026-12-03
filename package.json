@@ -62,7 +62,8 @@
     "openapi:generate": "npm run build && ts-node scripts/openapi/snapshot.ts --write",
     "openapi:check": "npm run build && ts-node scripts/openapi/snapshot.ts --check",
     "openapi:diff": "node scripts/openapi/diff.mjs",
-    "security:audit": "ts-node scripts/security/audit-gate.ts"
+    "security:audit": "ts-node scripts/security/audit-gate.ts",
+    "k8s:validate": "bash scripts/k8s/validate-manifests.sh"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1180.0",
