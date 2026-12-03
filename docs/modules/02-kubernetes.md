@@ -1,10 +1,10 @@
 # Módulo 02 — Orquestração com Kubernetes
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 26/11/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 03/12/2026
 >
-> **Status:** 🚧 em construção, etapa **2.5 de 2.6** (a entrada pela Gateway API, com IP de LoadBalancer; escala
-> automática de 2 a 5 réplicas sem perder requisição; manutenção de nó segurada pelo PDB; e a rede fechada por
-> NetworkPolicy, que também fecha a falsificação de IP medida contra o rate limit). Cada etapa acrescenta a sua parte a este documento; o mapa completo está em "Roteiro do módulo".
+> **Status:** 🚧 em construção, etapa **2.6a de 2.6** (os manifestos no Kustomize: a versão da aplicação num lugar só
+> por ambiente, o rollout automático ao mudar a configuração, e a validação dos manifestos no CI). Falta a 2.6b
+> (GitOps com o Argo CD e o digest atualizado por PR).
 >
 > **Onde vive no código:** [`k8s/kind-config.yaml`](../../k8s/kind-config.yaml) (o cluster) ·
 > [`k8s/base/`](../../k8s/base/api.yaml) (API e Service) · [`postgres.yaml`](../../k8s/base/postgres.yaml) ·
@@ -14,6 +14,8 @@
 > [`autoscaling.yaml`](../../k8s/base/autoscaling.yaml) (HPA e PDB) ·
 > [`network-policies.yaml`](../../k8s/base/network-policies.yaml) ·
 > [`k8s/load/`](../../k8s/load/k6-rollout.yaml) (as cargas: rollout direto e pela borda, e a rampa do HPA) ·
+> [`k8s/base/kustomization.yaml`](../../k8s/base/kustomization.yaml) e [`k8s/overlays/`](../../k8s/overlays/local/kustomization.yaml)
+> (2.6a) · [`validate-manifests.sh`](../../scripts/k8s/validate-manifests.sh) ·
 > [`k8s-api-manifest.spec.ts`](../../test/unit/k8s-api-manifest.spec.ts) ·
 > [`k8s-workers-manifest.spec.ts`](../../test/unit/k8s-workers-manifest.spec.ts) · a imagem que o cluster roda vem do workflow
 > [`publish-image.yml`](../../.github/workflows/publish-image.yml) ([Módulo 03](03-ci-cd-github-actions.md), E.3)
@@ -55,7 +57,8 @@ trabalha continuamente para que o real fique igual ao declarado.
 | **2.3** | A API de verdade: probes, recursos medidos, `securityContext` e Pod Security, **rolling update sob carga sem erro** (medido antes e depois) e rollback | ✅ |
 | **2.4** | Kafka (StatefulSet KRaft) e os tópicos como Job; relay e consumers como Deployments da mesma imagem, sem probes (ADR-0014); **o Kafka fora do ar sem perder evento**, partições × réplicas e rollout de consumer com eventos fluindo | ✅ |
 | **2.5** | A entrada do cluster pela **Gateway API** (Envoy Gateway, com IP de LoadBalancer dado pelo cloud-provider-kind), escala automática (metrics-server + HPA), PodDisruptionBudget com espalhamento pelos nós, e NetworkPolicy; no caminho, a correção do IP do cliente atrás do proxy (`TRUST_PROXY_HOPS`, Módulo 06) | ✅ |
-| 2.6 | Ambientes com Kustomize (dev × prod) e a segunda metade do CD (GitOps) | 🔜 |
+| **2.6a** | Os manifestos no **Kustomize** (ADR-0017): base + overlays `local` e `prod`, o digest num lugar só por ambiente, ConfigMaps com hash (rollout automático), o bloco comum dos workers como patch, e a validação no CI (kubeconform) | ✅ |
+| 2.6b | GitOps com o **Argo CD**: o cluster seguindo o Git, a ordem por *sync waves* e *hooks*, a plataforma também no Git, e o digest atualizado por PR de um GitHub App | 🔜 |
 
 ---
 
@@ -594,9 +597,47 @@ O teste da 2.3 de novo, com a carga entrando **pelo Envoy** (`k6-rollout-gateway
 drenagem de 5 s e o `Connection: close` do Módulo 01 cobrem também essa janela. O salto a mais custa ~0,4 ms de média
 (1,15 ms pela borda × 0,76 ms direto no Service).
 
+### Kustomize: uma base, um overlay por ambiente (2.6a)
+
+Até a 2.5, cada arquivo era aplicado com `kubectl apply -f`, e quatro problemas medidos foram se acumulando: o digest
+da imagem em 5 lugares, o ConfigMap que não reiniciava ninguém (problema 10), os workers repetidos e um ambiente só. O
+**Kustomize**, embutido no `kubectl` (`apply -k`), resolve os quatro com YAML puro
+([ADR-0017](../adr/0017-kustomize-para-os-manifestos.md)):
+
+```text
+k8s/base/                     o que é igual em todo lugar (não se aplica direto)
+  kustomization.yaml            a lista dos manifestos, os geradores de ConfigMap e o patch dos workers
+  config/api.env, workers.env   a configuração (vira ConfigMap com hash no nome)
+  workers.yaml                  só o que difere entre os três workers
+  workers-common.yaml           o bloco comum, como JSON Patch, aplicado a quem tem o rótulo component: worker
+k8s/overlays/local/           o kind: QUAL imagem roda (digest da API e da migração). É o que se aplica
+k8s/overlays/prod/            HPA 3–10 e sem a liberação das cargas de medição. Só renderizado e validado no CI
+```
+
+| Problema | O recurso | O que se viu |
+|---|---|---|
+| Digest em 5 lugares | `images:` no overlay | Duas linhas por ambiente; promover = copiar o digest testado no local para o prod, num PR |
+| ConfigMap sem rollout | `configMapGenerator` | O nome ganha um hash do conteúdo (`taskflow-api-72bcc9httf`), e as referências são reescritas. `LOG_LEVEL=debug` mudou o hash e reiniciou **só a API**; a volta para `info` gerou **o mesmo nome** de antes |
+| Workers repetidos | `patches:` com `labelSelector` | O `kubectl diff` depois da troca: só o rótulo novo e o nome do ConfigMap. O bloco comum gera o mesmo manifesto que estava repetido |
+| Um ambiente só | Overlays | `local` × `prod` diferem só no HPA e na regra da NetworkPolicy, e mais nada (conferido renderizando os dois) |
+
+- **JSON Patch, e não *strategic merge*, no bloco dos workers:** o merge do Kubernetes junta containers pelo **nome**,
+  e cada worker tem o seu. O JSON Patch endereça por posição (`containers/0`), igual nos três.
+- **`op: test` antes do `remove`** no prod: se a ordem das regras da NetworkPolicy mudar, o Kustomize falha em vez de
+  remover a regra errada (a do Envoy).
+- **A validação no CI** (job `manifests`, `npm run k8s:validate`): cada overlay renderizado e validado pelo
+  **kubeconform** contra o schema oficial do Kubernetes 1.37 e os CRDs da Gateway API, em modo **estrito**. Um
+  `readinesProbe` digitado errado, que o `kubectl apply` descartaria em silêncio (a probe não existiria), reprova 3
+  objetos; um `port: "oitenta"` no `HTTPRoute` reprova pelo schema do CRD. Kustomize e kubeconform em imagem por tag +
+  digest, e os schemas por **commit** dos repositórios, nunca pela branch `master`.
+
 ---
 
 ## 📋 Como reproduzir
+
+> **Desde a 2.6a**, o cluster é aplicado pelo Kustomize: `kubectl apply -k k8s/overlays/local` (e `kubectl diff -k`
+> antes). Os passos 1–19 abaixo mostram a construção etapa por etapa, com os arquivos aplicados um a um; para subir o
+> estado atual de uma vez, crie os Secrets (passo 6), instale a plataforma (passos 15 e 18) e use o passo 20.
 
 ### 1. Ferramentas: versão fixa e checksum conferido
 
@@ -928,6 +969,23 @@ kubectl -n taskflow rollout restart deployment/taskflow-api                     
 `--pod-selector` limita o drain aos pods da API: o `kafka-0` e o `postgres-0` usam volume local-path, preso ao nó, e
 ficariam `Pending` até o nó voltar.
 
+### 20. O estado atual de uma vez, pelo Kustomize (2.6a)
+
+```bash
+kubectl kustomize k8s/overlays/local | less          # o YAML final, como vai para o cluster
+kubectl diff -k k8s/overlays/local                   # o que mudaria
+kubectl apply -k k8s/overlays/local
+npm run k8s:validate                                 # renderiza e valida os dois ambientes, como o CI
+
+# Configuração nova = rollout automático (o hash do ConfigMap muda)
+sed -i 's/^LOG_LEVEL=info$/LOG_LEVEL=debug/' k8s/base/config/api.env && kubectl apply -k k8s/overlays/local
+kubectl -n taskflow exec deploy/taskflow-api -- printenv LOG_LEVEL                     # debug, sem rollout restart
+sed -i 's/^LOG_LEVEL=debug$/LOG_LEVEL=info/' k8s/base/config/api.env && kubectl apply -k k8s/overlays/local
+
+# O apply não apaga o que saiu dos arquivos: os ConfigMaps de hashes antigos ficam órfãos (até o prune da 2.6b)
+kubectl -n taskflow get configmap
+```
+
 Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Secrets precisam ser criados de novo
 (não estão no Git).
 
@@ -967,6 +1025,10 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | 28 | **(2.5)** O HPA começou com `FailedGetResourceMetric` (`no metrics returned`) | Pods recém-criados ainda sem a primeira coleta do metrics-server | Transitório: sem métrica, o HPA **não age** (nem sobe nem desce), o comportamento seguro |
 | 29 | **(2.5)** Depois do drain e da descida do HPA, as duas réplicas ficaram no mesmo nó | O scheduler decide uma vez; o espalhamento vale no agendamento, não depois; o ReplicaSet escolhe **quais** pods apagar, não onde os restantes ficam | `rollout restart` para reagendar (1 + 1). Em produção, o descheduler |
 | 30 | **(2.5)** `kubectl top` sem dados logo depois de instalar o metrics-server no kind | O kubelet do kind usa certificado autoassinado, sem o IP do nó | `--kubelet-insecure-tls`, só num cluster local |
+| 31 | **(2.6a)** Depois do primeiro `apply -k`, os ConfigMaps `taskflow-api` e `taskflow-workers` continuaram no cluster | O `kubectl apply` cria e atualiza, mas não apaga o que saiu dos arquivos; com o hash, cada configuração nova deixa um ConfigMap antigo para trás | Apagados à mão (`kubectl delete configmap`). Na 2.6b, o *prune* do Argo CD apaga do cluster o que saiu do Git |
+| 32 | **(2.6a)** Todo `apply -k` mostrou `configured` nos StatefulSets, no PDB, no HTTPRoute e nas NetworkPolicies, mesmo sem mudança | O verbo é um palpite do `kubectl` a partir do patch que ele calcula, não a prova de mudança | A prova: `kubectl diff -k` vazio e a `generation` do StatefulSet do Postgres parada em 3 (o pod do Kafka seguia sendo o de 26/11) |
+| 33 | **(2.6a)** O `git diff --stat k8s/base/config/api.env` saiu vazio, e isso não provava que o arquivo tinha voltado ao original | O arquivo era novo (ainda fora do Git): o `git diff` não compara arquivo não monitorado | Conferido pelo conteúdo (`grep LOG_LEVEL`) e pelo cluster (`kubectl diff -k` vazio) |
+| 34 | **(2.6a)** O primeiro teste dos overlays montava uma regex com o nome da imagem, escapando só alguns caracteres | O mesmo padrão que o CodeQL reprovou na 2.2 (problema 7) | Comparação de linhas (`indexOf`), sem regex montada com texto |
 
 ---
 
@@ -1046,6 +1108,17 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | `kubectl top` | API com 84–86 Mi de *working set* (o cgroup da 2.3 mostrava ~110 MiB com o cache de arquivos) |
 | Testes | `k8s-api-manifest.spec.ts` com 4 guardas novas. **Mutações:** `replicas` de volta, `minReplicas: 1`, sem `nodeTaintsPolicy`, sem o `default-deny`, API aberta ao namespace: todas reprovando |
 
+**2.6a — Kustomize e validação**
+
+| Experimento | Resultado |
+|---|---|
+| `kubectl diff -k` antes do primeiro `apply` | Só os nomes dos ConfigMaps (com hash) e o rótulo `component: worker` nos 3 workers: o bloco comum como patch gera o mesmo manifesto que estava repetido |
+| `apply -k` | Rollout da API e dos 3 workers (o nome do ConfigMap mudou); ConfigMaps antigos apagados à mão |
+| `LOG_LEVEL=debug` e de volta | Hash `72bcc9httf` → `7g5kct6cfc`: rollout **só da API**, `printenv` = `debug`, workers `unchanged`; de volta a `info`, o mesmo `72bcc9httf` (`unchanged`) |
+| `local` × `prod` renderizados | Diferem só no HPA (2–5 × 3–10) e na regra `load-test` da NetworkPolicy |
+| `npm run k8s:validate` | 23 objetos válidos em cada ambiente, `Skipped: 0` (inclusive `Gateway`, `GatewayClass` e `HTTPRoute`). **Mutações:** `readinesProbe` (3 inválidos) e `port: "oitenta"` no `HTTPRoute` (1 inválido) |
+| Testes | `k8s-overlays.spec.ts` (5) e os de manifesto adaptados (18 no total). **Mutações:** digest de volta na base, overlay sem o digest da migração, worker sem o rótulo, bloco comum com outra imagem: todas reprovando |
+
 ---
 
 ## 🔄 Como este módulo evoluiu com o projeto
@@ -1061,6 +1134,7 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | A versão do Kafka e os tópicos só no compose | **(2.4)** Também no cluster, com os testes vigiando a imagem (tag + digest) e o contrato dos tópicos (partições, retenção) | Tópico é contrato: dois lugares com a mesma definição precisam de quem os compare |
 | Acesso só por `port-forward`; rede plana; 2 réplicas fixas | **(2.5)** Gateway API com IP de LoadBalancer; NetworkPolicy negando por padrão; HPA de 2 a 5; PDB e espalhamento obrigatório | A entrada, a escala e a manutenção de um cluster real, cada uma medida com carga e sem erro |
 | O rate limit "por IP" sem considerar proxy | **(2.5)** `TRUST_PROXY_HOPS` na app + NetworkPolicy na rede, com a falha e a brecha medidas antes de cada correção | Confiar num header é decisão de aplicação **e** rede; uma sem a outra é um buraco |
+| Arquivos aplicados um a um; digest em 5 lugares; ConfigMap sem rollout; workers repetidos | **(2.6a)** Kustomize: base + overlays, `images:` por ambiente, ConfigMaps com hash, bloco comum como patch, validação estrita no CI | O que era lembrança de alguém virou estrutura: a versão num lugar, a configuração que reinicia sozinha, o manifesto inválido barrado antes do cluster |
 | Módulo planejado "para um ambiente Linux dedicado" | Feito no Linux de desenvolvimento, com kind | O kind roda o Kubernetes oficial em containers: não precisa de máquina dedicada |
 
 ---
@@ -1073,7 +1147,6 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   oficial rodando com o usuário padrão. Em produção, um banco gerenciado (ou um operador como o CloudNativePG).
   Por isso o namespace fica em `enforce: baseline`, com o `restricted` só avisando: endurecer o Postgres (uid 999,
   `fsGroup` no volume) libera o `enforce: restricted`.
-- **Mudar o ConfigMap exige `rollout restart`:** os pods leem o ambiente só no start (2.6: hash no nome).
 - **Recursos medidos com o caminho mais barato:** o `/health/live` não toca o banco nem o bcrypt. O dimensionamento
   real vem das métricas de produção (ou de um VPA em modo recomendação), não de um teste local.
 - **Readiness depende do banco:** com o Postgres fora, todas as réplicas saem do Service ao mesmo tempo, e o cliente
@@ -1101,11 +1174,12 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - **Push desligado no cluster:** sem `PUSH_QUEUE_URL`, o `notifications` grava a notificação e não enfileira o push
   (não há SQS no cluster; o fluxo com LocalStack é o do Módulo 13.7).
 - **A ordem Kafka → tópicos → workers é manual** (`kubectl wait`), como a do banco; automatizar é a 2.6.
-- **Os três Deployments dos workers repetem o mesmo bloco** (segurança, configuração, segredo); tirar a repetição
-  (Kustomize) é a 2.6.
+- **ConfigMaps órfãos:** cada configuração nova deixa o ConfigMap do hash anterior no cluster; o `apply` não apaga
+  (2.6b: o *prune* do Argo CD).
+- **O overlay `prod` é só validado:** renderiza e passa no schema, mas nunca foi aplicado num cluster de produção.
 - **Erro de boot fora do JSON:** o que acontece antes de o pino assumir sai em texto.
-- **O digest no manifesto é atualizado à mão:** a cada imagem nova, alguém precisa trocar o `sha256`. Automatizar
-  (a segunda metade do CD) é a 2.6.
+- **O digest é atualizado à mão** (agora num lugar só, o overlay), e o sufixo do nome do Job de migração também.
+  Automatizar (o PR do digest e a migração como hook) é a 2.6b.
 - **Cluster local, de um computador:** sem alta disponibilidade do control-plane (um nó só) nem nós em zonas
   diferentes. Os conceitos são os mesmos de um cluster gerenciado (EKS, GKE); a operação do control-plane, não.
 
@@ -1138,7 +1212,9 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - [x] NetworkPolicy negando por padrão, com o bloqueio provado antes e depois (2.5)
 - [x] HPA de 2 a 5 sob rampa de carga, sem erro, com subida rápida e descida lenta (2.5)
 - [x] PDB e espalhamento obrigatório, com um drain sob carga sem erro (2.5)
-- [ ] Ambientes com Kustomize e GitOps (2.6)
+- [x] Kustomize: base + overlays `local` e `prod`, digest num lugar só, ConfigMaps com hash e o bloco dos workers como patch (2.6a)
+- [x] Manifestos validados no CI (kubeconform estrito, Kubernetes 1.37 + CRDs), com mutações reprovando (2.6a)
+- [ ] GitOps com o Argo CD e o digest por PR (2.6b)
 
 ### Perguntas de entrevista (2.1)
 
@@ -1222,6 +1298,19 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   Eviction API: o drain espera o substituto em vez de derrubar o serviço. Não protege de falha de nó.
 - **"Por que meus pods ficaram todos num nó?"** O scheduler decide uma vez; espalhamento e afinidade valem no
   agendamento. Reagendar (rollout) ou descheduler.
+
+### Perguntas de entrevista (2.6a)
+
+- **"Kustomize ou Helm?"** Para os nossos manifestos, Kustomize: YAML do Kubernetes de verdade (lê e valida como
+  está), cada ambiente uma lista de diferenças. Helm para instalar software de terceiros, que vem como chart.
+- **"Mudei o ConfigMap e nada aconteceu. Por quê?"** O ambiente é lido no start do container. Com o
+  `configMapGenerator`, o nome ganha um hash do conteúdo; mudou o conteúdo, mudou o nome, mudou o template do pod, e o
+  rollout acontece. E a mesma configuração gera sempre o mesmo nome.
+- **"Como você promove uma versão de dev para prod?"** Copiando o **digest** que rodou no dev para o overlay do prod,
+  num PR: a mesma imagem, byte a byte, nunca um build novo.
+- **"Como você valida manifestos no CI?"** Renderizando cada ambiente e validando com o kubeconform contra o schema
+  da versão do cluster e dos CRDs, em modo estrito: campo desconhecido reprova (o `kubectl apply` o descartaria em
+  silêncio).
 
 ---
 

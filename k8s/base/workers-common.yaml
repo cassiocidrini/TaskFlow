@@ -1,0 +1,64 @@
+# O que os três workers têm EM COMUM (Módulo 02, 2.6a), escrito uma vez: o Kustomize aplica este patch a todo
+# Deployment com o label `app.kubernetes.io/component: worker` (ver `patches:` no kustomization.yaml).
+#
+# JSON Patch (RFC 6902), e não *strategic merge*: o merge do Kubernetes junta a lista de containers pelo NOME, e cada
+# worker tem o seu (relay, notifications, reports). O JSON Patch endereça por posição (`containers/0`), que é igual nos
+# três: um container por pod. Um worker com um segundo container (um sidecar) exigiria rever este arquivo.
+#
+# Antes (2.4), este bloco estava repetido três vezes no workers.yaml, e mudar um campo era mudar em três lugares.
+- op: add
+  path: /spec/template/spec/automountServiceAccountToken
+  # Nenhum worker fala com a API do Kubernetes: sem o token da ServiceAccount, uma invasão não ganha credencial
+  value: false
+- op: add
+  path: /spec/template/spec/terminationGracePeriodSeconds
+  # No SIGTERM, o relay termina o lote e o consumer termina a mensagem, commita e avisa o grupo (LeaveGroup): o
+  # rebalance é imediato. O watchdog (SHUTDOWN_TIMEOUT_MS, 20 s) fica abaixo destes 30 s
+  value: 30
+- op: add
+  path: /spec/template/spec/securityContext
+  # Perfil `restricted` (2.3): o kubelet confere o não-root pelo uid numérico; seccomp padrão do runtime
+  value:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+- op: add
+  path: /spec/template/spec/containers/0/image
+  # A imagem da API, sem digest AQUI: o digest vem do `images:` do overlay (k8s/overlays/*), num lugar só
+  value: ghcr.io/cassiocidrini/taskflow
+- op: add
+  path: /spec/template/spec/containers/0/envFrom
+  # O nome é reescrito pelo Kustomize para o do ConfigMap gerado (`taskflow-workers-<hash>`)
+  value:
+    - configMapRef:
+        name: taskflow-workers
+- op: add
+  path: /spec/template/spec/containers/0/env
+  # A senha vem do Secret `taskflow-db` (fora do Git), e o Kubernetes expande $(POSTGRES_PASSWORD) na URL
+  value:
+    - name: POSTGRES_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: taskflow-db
+          key: password
+    - name: DATABASE_URL
+      value: postgresql://taskflow:$(POSTGRES_PASSWORD)@postgres:5432/taskflow
+- op: add
+  path: /spec/template/spec/containers/0/resources
+  # Medido na 2.4 (cgroup, com eventos fluindo): pico de 115-124 MiB nos três. O request cobre o pico; o limit é 2×
+  # ele. Sem limit de CPU (ADR-0013)
+  value:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+- op: add
+  path: /spec/template/spec/containers/0/securityContext
+  value:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ['ALL']
+    readOnlyRootFilesystem: true

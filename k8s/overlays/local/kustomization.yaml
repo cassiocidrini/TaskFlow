@@ -1,0 +1,19 @@
+# O ambiente LOCAL (Módulo 02, 2.6a): o cluster kind, o único que de fato existe. É o que se aplica:
+#
+#   kubectl apply -k k8s/overlays/local
+#
+# Aqui fica o que é DESTE ambiente: qual imagem roda. O resto vem da base, igual para todos.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# A versão da aplicação neste ambiente, num lugar só: a API, os três workers e a migração. Por DIGEST (o que o smoke e o
+# Trivy testaram, com proveniência atestada), da mesma publicação do publish-image.yml (commit 074de6f). Trocar de
+# versão = trocar estas duas linhas; na 2.6b, um PR automático faz isso a cada imagem nova
+images:
+  - name: ghcr.io/cassiocidrini/taskflow
+    digest: sha256:1343e88ccbf7a3700eef838613c6a43a116adaf6a4fc5c3f4ba5748f7708f37a
+  - name: ghcr.io/cassiocidrini/taskflow-migrate
+    digest: sha256:40837ed73333c4a3f77be84d5dd44b6b4954ea568f8c8daa8550ae2e92728a77
