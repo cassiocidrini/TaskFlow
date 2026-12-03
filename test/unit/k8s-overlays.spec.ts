@@ -30,7 +30,13 @@ describe('ambientes do Kustomize (k8s/overlays)', () => {
       .filter((file) => file.endsWith('.yaml'))
       .map((file) => read('base', file))
       .join('\n');
-    const appImages = [...base.matchAll(/(?:image|value):\s*(ghcr\.io\/cassiocidrini\/\S+)/g)].map(([, image]) => image);
+    // Por linha e prefixo FIXO (`startsWith`), sem regex: uma regex que procura um endereço sem âncora (`^`) é o padrão
+    // que o CodeQL reprova (js/regex/missing-regexp-anchor), porque casaria o endereço em qualquer ponto do texto
+    const appImages = base
+      .split('\n')
+      .map((line) => line.trim())
+      .flatMap((line) => (line.startsWith('image: ') || line.startsWith('value: ') ? [line.split(': ')[1].trim()] : []))
+      .filter((image) => image.startsWith('ghcr.io/cassiocidrini/'));
 
     expect(appImages.length).toBeGreaterThanOrEqual(3);
     for (const image of appImages) {
