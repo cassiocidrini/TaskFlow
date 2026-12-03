@@ -61,7 +61,8 @@
     "docker:smoke": "node scripts/docker/image-smoke.mjs",
     "openapi:generate": "npm run build && ts-node scripts/openapi/snapshot.ts --write",
     "openapi:check": "npm run build && ts-node scripts/openapi/snapshot.ts --check",
-    "openapi:diff": "node scripts/openapi/diff.mjs"
+    "openapi:diff": "node scripts/openapi/diff.mjs",
+    "security:audit": "ts-node scripts/security/audit-gate.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1177.0",

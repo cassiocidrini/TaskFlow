@@ -1,0 +1,62 @@
+# Exceções do Trivy (ADR-0016): o ESPELHO, em CVE, de security/vulnerability-exceptions.json (a fonte da verdade,
+# com os motivos). O test/unit/vulnerability-exceptions.spec.ts confere que os CVEs e as datas batem: mude os dois
+# juntos. Vencido o `expired_at`, o Trivy volta a reprovar sozinho. O `statement` entre aspas: o texto tem `: `, que
+# sem aspas o YAML lê como início de outro mapa (o Trivy recusa o arquivo inteiro)
+vulnerabilities:
+  - id: CVE-2026-140230
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140231
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140234
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140235
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140236
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140238
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140239
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140240
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140241
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140244
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140245
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140246
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140247
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140248
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140249
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140250
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140251
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-140252
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
+  - id: CVE-2026-137199
+    statement: "cross-spawn (prisma > @prisma/dev > foreground-child > cross-spawn@7.0.6), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02

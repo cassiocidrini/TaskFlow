@@ -1,6 +1,6 @@
 # Módulo 03 — CI/CD com GitHub Actions
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 24/11/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 03/12/2026
 >
 > **Onde vive no código:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) ·
 > [`prisma.config.ts`](../../prisma.config.ts) · [`jest.config.ts`](../../jest.config.ts) · [`package.json`](../../package.json) (scripts) ·
@@ -198,7 +198,7 @@ no CI.
 ### O Dockerfile novo
 
 ```text
-base       node:24.22.3-alpine3.24@sha256:…  (tag exata E digest, escritos uma vez só)
+base       node:24.23.0-alpine3.24@sha256:…  (tag exata E digest, escritos uma vez só) + openssl/busybox corrigidos
 deps       npm ci (todas as dependências; cache do npm montado pelo BuildKit)
 build      prisma generate + nest build (o plugin do Swagger só roda no nest build)
 prod-deps  npm ci --omit=dev --omit=optional + o client gerado do Prisma
@@ -282,8 +282,8 @@ CI e as ferramentas que elas executam. A defesa é em camadas, cada uma olhando 
 
 | Camada | Ferramenta | Olha | Bloqueia o merge? |
 |---|---|---|---|
-| Código | `npm audit --omit=dev --audit-level=high` (job `quality`) | As dependências de **produção**, pelo lockfile | ✅ HIGH ou CRITICAL |
-| Artefato | Trivy (job `image`), `--ignore-unfixed` | A imagem **como vai para produção**: Alpine, Node e `node_modules` | ✅ HIGH ou CRITICAL com correção |
+| Código | `npm run security:audit` (job `quality`): o `npm audit --omit=dev` com exceções por ID e com prazo | As dependências de **produção**, pelo lockfile | ✅ HIGH ou CRITICAL, salvo exceção válida (ADR-0016) |
+| Artefato | Trivy (job `image`), `--ignore-unfixed` e `.trivyignore.yaml` | A imagem **como vai para produção**: Alpine, Node e `node_modules` | ✅ HIGH ou CRITICAL com correção, salvo exceção válida |
 | Atualização | Dependabot (`.github/dependabot.yml`) | npm, actions, a imagem base e o compose, toda semana | — (abre PRs; o CI decide) |
 | Nosso código | CodeQL (`security-extended`) | Injeção, SSRF, ReDoS: dado do usuário chegando a um ponto perigoso | Pelo Ruleset (*code scanning*) |
 | Imutabilidade | Actions por **SHA**; hadolint, Trivy e oasdiff por **tag + digest** | O que o CI executa | — |
@@ -298,6 +298,7 @@ CI e as ferramentas que elas executam. A defesa é em camadas, cada uma olhando 
 | **Dependabot semanal e agrupado** | Um PR por família (Nest, OpenTelemetry, Prisma, AWS SDK e "outras") com minor e patch; major sozinho, porque precisa de changelog. Sem grupos, seriam dezenas de PRs por semana, e PR que ninguém revisa vira merge sem olhar |
 | **Actions por SHA** | Uma tag é um ponteiro que o dono (ou um invasor com acesso ao repositório dele) pode mover. Em 2025, as tags do `tj-actions/changed-files` foram movidas para um commit que vazava segredos de milhares de pipelines. Um SHA não muda. O comentário `# v7.0.1` diz a versão, e o Dependabot atualiza os dois |
 | **CodeQL no repositório** (*advanced setup*) | A configuração fica versionada e revisada em PR, com as actions fixadas como o resto. O *default setup* da interface funcionaria, mas fora do código |
+| **Aceite de risco com prazo, por ID** ([ADR-0016](../adr/0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md)) | Em dez/2026, 19 avisos do `tar` e 1 CRITICAL do `cross-spawn` deixaram a `main` vermelha, com a correção só num *major* que os pacotes pais não aceitam e nenhum dos dois alcançável em produção. Exceção em `security/vulnerability-exceptions.json` (espelhada no `.trivyignore.yaml`): IDs exatos, motivo, 30 dias de prazo, nunca mais de 90. Vencida, reprova sozinha. Vulnerabilidade do **sistema** (Alpine) nunca vira exceção: se corrige |
 | **`overrides` do `effect`** | O `@prisma/config` 7.10.1 fixa `effect@3.20.0` exato (ReDoS, HIGH). A correção (3.22.1) é do mesmo major, mas o npm só oferecia **voltar o Prisma para a 6.12**. O `overrides` força a versão corrigida. **Remover** quando o Prisma atualizar o `effect` (o `npm ls effect` mostra quem pede qual) |
 
 ### Antes × depois
@@ -369,7 +370,7 @@ O Dependabot lê `uses:`, Dockerfile e compose, mas não comandos dentro de `run
 | `hadolint/hadolint` | `ci.yml` (job `image`) | v2.15.1 |
 | `aquasec/trivy` | `ci.yml` (job `image`) | 0.76.2 |
 | `tufin/oasdiff` | `api-contract.yml` e `scripts/openapi/diff.mjs` (a mesma nos dois) | v1.37.0 |
-| `postgres` | `scripts/docker/image-smoke.mjs` e `test/support/postgres-image.ts` | 16.15 (o mesmo do compose) |
+| `postgres` | `scripts/docker/image-smoke.mjs`, `test/support/postgres-image.ts` e `k8s/base/postgres.yaml` (este por tag e digest) | 16.16 (o mesmo do compose) |
 
 ### Perguntas de entrevista
 
@@ -379,6 +380,10 @@ O Dependabot lê `uses:`, Dockerfile e compose, mas não comandos dentro de `run
 - **"O `npm audit fix` sugeriu voltar um major. E aí?"** Olhei a cadeia (`npm ls`): a correção estava no mesmo major
   da dependência transitiva, então usei `overrides`, com a condição de remoção escrita.
 - **"Bloquear por vulnerabilidade de devDependency?"** Não: não chega à produção, e portão barulhento é ignorado.
+- **"Saiu uma CVE sem correção compatível e a `main` travou. O que você fez?"** Corrigi o que tinha correção (o
+  sistema da imagem, a versão do `tar` dentro da faixa), analisei o alcance do resto (só roda no `npm install`; só
+  existe no Windows) e aceitei por escrito, **por ID e com prazo**, nos dois portões. Não forcei um *major* de 5 dias
+  com `overrides`, nem baixei o nível do portão (ADR-0016).
 
 ---
 
@@ -529,6 +534,9 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 | 16 | O hadolint novo acusou DL3066 em `USER node` | Uid por nome não pode ser conferido como não-root (Kubernetes `runAsNonRoot`) | `USER 1000:1000` (E.2) |
 | 17 | O npm 11.19 avisou de 10 pacotes com scripts de instalação "fora do `allowScripts`", e o manual dizia "bloqueados por padrão" | O `npm help install-scripts` contradiz o `npm help config`: o padrão é **aviso**, e os scripts rodam (o binário do Kafka foi gerado no container) | Nada quebrou; a política de scripts (`allowScripts` + `strict-allow-scripts`) ficou como próximo passo |
 | 18 | O PR do Dependabot do Postgres 16 → 18 passou verde em todos os checks | Os testes sobem o Postgres do Testcontainers (16.15); nada conferia a versão do compose, só um comentário | `test-images.spec.ts` para Postgres, Kafka, Prometheus e o smoke; major de imagem no `ignore` do Dependabot |
+| 20 | A `main` ficou vermelha sem nenhum PR mudar nada (dez/2026): o CI e o "Publicar imagem" do merge do #74 reprovaram no `npm audit` e no Trivy | Uma onda de avisos no `tar` (19, de 26/11 a 02/12) e um CRITICAL no `cross-spawn`, com correção só num *major* que os pais não aceitam; mais 3 CVEs do Alpine | Alpine corrigido; `tar` 7.5.24 (corrige 1 dos 20); o resto aceito com prazo e por ID, depois da análise de alcance (ADR-0016) |
+| 21 | A imagem base nova (`node:24.23.0`, 01/12) não trouxe as correções do Alpine | A imagem oficial foi gerada antes das versões corrigidas do openssl e do busybox entrarem no repositório do Alpine | `apk add --no-cache --upgrade` só dos 5 pacotes, nas versões corrigidas (fixadas, DL3018); sai quando uma base nova as trouxer |
+| 22 | O Trivy recusou o `.trivyignore.yaml` inteiro: `yaml: line 6: mapping values are not allowed` | O `statement` sem aspas tinha `: ` no meio do texto, e o YAML o leu como início de outro mapa | `statement` entre aspas. Pego rodando o portão local antes do PR |
 | 19 | O primeiro run do "Publicar imagem" publicou as imagens, mas os atestados falharam: `No credentials found for registry ghcr.io` | O `docker logout` estava no fim do passo de push; com `push-to-registry`, o `actions/attest` grava no GHCR usando a credencial do Docker. O teste local (registry sem login) não cobria isso | Logout num passo próprio, o último, com `if: always()` (a credencial nunca fica no runner, nem em falha) |
 
 ---
@@ -544,8 +552,11 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 | Quatro jobs (+ `streaming`) | Módulo 13.3 | Localmente: suíte de streaming em ~7 s com as imagens em cache |
 | Imagem antes × depois | Etapa E.1 | **1.248 → 707 MB**; CVEs HIGH/CRITICAL (Trivy) **51 → 5** (0 CRITICAL, 0 no Alpine); uid 0 → 1000; Node 20 → 24 |
 | Primeira rodada do Dependabot | Etapa E.2 | 13 PRs; 4 vermelhos (cada um um portão funcionando) e 1 verde enganoso (Postgres 18), que virou o `test-images.spec.ts` |
+| A guarda das imagens em ação | Dez/2026 (PR #76, Postgres 16.15 → 16.16) | O Dependabot mudou só o compose; o `test-images.spec.ts` reprovou no job de unitários (1 de 42 suítes, 3 testes: a constante dos testes, o smoke e o cluster). Alinhado no próprio PR, com o digest do 16.16 no StatefulSet. O que antes passaria verde (Postgres 18) agora para no primeiro minuto |
+| Merges serializados pelo `strict` | Dez/2026 (5 PRs de patch do Dependabot) | Depois do primeiro merge, os outros recusados com `7 of 7 required status checks are expected`: a regra exige os checks sobre a `main` **atual** (pega conflito semântico entre PRs). Um por vez: `gh pr update-branch` → checks → merge. Em escala, uma *merge queue* |
 | Cadeia de suprimentos | Etapa E.2 | `npm audit` de produção **16 → 0**; imagem **5 → 0 HIGH** (Trivy 0.76.2); actions por SHA; 389 unitários · 95 integração · 79 E2E · 13 streaming e o smoke verdes depois do `audit fix` |
 | Cinco jobs (+ `image`) | Etapa E.1 | `npm run docker:smoke`: 7 verificações em ~1 min 13 s localmente; `docker stop` em 0,15 s com exit 0 |
+| A `main` vermelha por CVE nova | Dez/2026 | Antes: `npm audit` com 1 CRITICAL e 1 HIGH (20 avisos), Trivy com 3 CVEs do Alpine e 20 do npm. Depois: Alpine **0**; npm **0 sem exceção** (19 aceitas com prazo até 02/01/2027); hadolint limpo; smoke 7/7 |
 
 ---
 

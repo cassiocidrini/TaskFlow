@@ -27,7 +27,7 @@ const network = `${id}-net`;
 const db = `${id}-db`;
 const api = `${id}-api`;
 // Mesma versão do Postgres do compose e do Testcontainers (test/support/postgres-image.ts)
-const POSTGRES_IMAGE = 'postgres:16.15';
+const POSTGRES_IMAGE = 'postgres:16.16';
 const DATABASE_URL = `postgresql://smoke:smoke@${db}:5432/smoke`;
 const STOP_LIMIT_S = 5;
 
