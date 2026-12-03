@@ -12,7 +12,15 @@
 # Tag exata E digest: a mesma imagem base em todo build. Tag móvel (`node:24-alpine`) muda por baixo sem nenhum
 # commit, e o build de amanhã deixa de ser o que foi testado hoje.
 # Escrita UMA vez, num estágio `base` (e não num ARG: o hadolint e o Dependabot não leem a tag dentro de `${...}`).
-FROM node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
+FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
+# Correções do SISTEMA que a imagem oficial do Node ainda não traz (dez/2026): o Trivy cobrou o openssl
+# (CVE-2026-107494, CVE-2026-124709) e o busybox (CVE-2026-140044), e até o node:24.23.0 (01/12) vem com as versões
+# antigas. Vulnerabilidade do sistema se CORRIGE, nunca vira exceção (ADR-0016). Só estes pacotes e nestas versões
+# exatas (o mesmo build sempre, DL3018), e não um `apk upgrade` geral. Quando uma base nova já trouxer estas versões
+# (o Dependabot propõe), esta linha sai: o Trivy passa sem ela
+RUN apk add --no-cache --upgrade \
+      libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+      busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32
 WORKDIR /app
 
 # ============================================================
