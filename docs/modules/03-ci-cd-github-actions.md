@@ -370,7 +370,7 @@ O Dependabot lê `uses:`, Dockerfile e compose, mas não comandos dentro de `run
 | `hadolint/hadolint` | `ci.yml` (job `image`) | v2.15.1 |
 | `aquasec/trivy` | `ci.yml` (job `image`) | 0.76.2 |
 | `tufin/oasdiff` | `api-contract.yml` e `scripts/openapi/diff.mjs` (a mesma nos dois) | v1.37.0 |
-| `postgres` | `scripts/docker/image-smoke.mjs` e `test/support/postgres-image.ts` | 16.15 (o mesmo do compose) |
+| `postgres` | `scripts/docker/image-smoke.mjs`, `test/support/postgres-image.ts` e `k8s/base/postgres.yaml` (este por tag e digest) | 16.16 (o mesmo do compose) |
 
 ### Perguntas de entrevista
 
@@ -552,6 +552,8 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 | Quatro jobs (+ `streaming`) | Módulo 13.3 | Localmente: suíte de streaming em ~7 s com as imagens em cache |
 | Imagem antes × depois | Etapa E.1 | **1.248 → 707 MB**; CVEs HIGH/CRITICAL (Trivy) **51 → 5** (0 CRITICAL, 0 no Alpine); uid 0 → 1000; Node 20 → 24 |
 | Primeira rodada do Dependabot | Etapa E.2 | 13 PRs; 4 vermelhos (cada um um portão funcionando) e 1 verde enganoso (Postgres 18), que virou o `test-images.spec.ts` |
+| A guarda das imagens em ação | Dez/2026 (PR #76, Postgres 16.15 → 16.16) | O Dependabot mudou só o compose; o `test-images.spec.ts` reprovou no job de unitários (1 de 42 suítes, 3 testes: a constante dos testes, o smoke e o cluster). Alinhado no próprio PR, com o digest do 16.16 no StatefulSet. O que antes passaria verde (Postgres 18) agora para no primeiro minuto |
+| Merges serializados pelo `strict` | Dez/2026 (5 PRs de patch do Dependabot) | Depois do primeiro merge, os outros recusados com `7 of 7 required status checks are expected`: a regra exige os checks sobre a `main` **atual** (pega conflito semântico entre PRs). Um por vez: `gh pr update-branch` → checks → merge. Em escala, uma *merge queue* |
 | Cadeia de suprimentos | Etapa E.2 | `npm audit` de produção **16 → 0**; imagem **5 → 0 HIGH** (Trivy 0.76.2); actions por SHA; 389 unitários · 95 integração · 79 E2E · 13 streaming e o smoke verdes depois do `audit fix` |
 | Cinco jobs (+ `image`) | Etapa E.1 | `npm run docker:smoke`: 7 verificações em ~1 min 13 s localmente; `docker stop` em 0,15 s com exit 0 |
 | A `main` vermelha por CVE nova | Dez/2026 | Antes: `npm audit` com 1 CRITICAL e 1 HIGH (20 avisos), Trivy com 3 CVEs do Alpine e 20 do npm. Depois: Alpine **0**; npm **0 sem exceção** (19 aceitas com prazo até 02/01/2027); hadolint limpo; smoke 7/7 |

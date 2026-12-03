@@ -10,4 +10,4 @@
  * Custo aceito: a imagem Debian é maior (~150 MB a mais), alguns segundos de download por job no CI.
  * Atualizar a versão = trocar aqui E no compose, no mesmo PR.
  */
-export const POSTGRES_TEST_IMAGE = 'postgres:16.15';
+export const POSTGRES_TEST_IMAGE = 'postgres:16.16';

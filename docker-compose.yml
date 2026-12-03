@@ -2,7 +2,7 @@
 # Atualizar = trocar a tag aqui num PR revisado. São as versões que já rodavam quando a fixação foi feita.
 services:
   postgres:
-    image: postgres:16.15
+    image: postgres:16.16
     container_name: taskflow-postgres
     ports:
       - "5432:5432"
@@ -161,7 +161,7 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe --topic taskflow.task-events.v1
 
   localstack:
-    image: localstack/localstack:2026.10.8
+    image: localstack/localstack:2026.11.1
     container_name: taskflow-localstack
     ports:
       - "4566:4566"
