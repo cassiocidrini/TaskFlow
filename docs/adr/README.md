@@ -23,6 +23,7 @@ funciona; os ADRs registram **por que** ela é assim e **quando** a decisão dei
 | [0015](0015-gateway-api-com-envoy-gateway.md) | A entrada do cluster pela Gateway API (Envoy Gateway, canal standard), e não Ingress | Aceito | 02 (2.5) |
 | [0016](0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md) | Aceite de risco de vulnerabilidade com prazo, por ID e com análise de alcance (`tar`, `cross-spawn`) | Aceito | 03 |
 | [0017](0017-kustomize-para-os-manifestos.md) | Kustomize, e não Helm, para os manifestos do TaskFlow (base + overlays por ambiente) | Aceito | 02 (2.6a) |
+| [0018](0018-gitops-com-argo-cd.md) | GitOps com o Argo CD (projetos separados, ondas e hooks, *app of apps*) e o deploy por PR de um GitHub App | Aceito | 02 (2.6b) |
 
 ## Formato
 
