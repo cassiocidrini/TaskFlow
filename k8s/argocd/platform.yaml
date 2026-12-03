@@ -2,6 +2,12 @@
 # aplica a pasta k8s/argocd/platform/, que só tem OUTRAS Applications (uma por componente). Acrescentar um componente =
 # acrescentar um arquivo ali, num PR; tirar = apagar o arquivo (o prune remove a Application filha).
 #
+# As filhas nasceram com sincronização MANUAL, para a adoção do que já estava instalado ser revisada antes (o que mudaria,
+# o que seria criado). A revisão por NOME não basta: o metrics-server tinha o mesmo nome e um SELETOR diferente
+# (`k8s-app` no components.yaml, `app.kubernetes.io/*` no chart), campo imutável de um Deployment. A sincronização falhou
+# no meio, com o Service novo já aplicado e sem pods (métricas e HPA fora), e foi resolvida recriando o Deployment.
+# Conferida a adoção, todas passaram a automáticas.
+#
 # A ordem de criação das filhas vem da onda de cada uma (os CRDs antes de quem os usa). O Argo CD não espera uma filha
 # ficar saudável antes da próxima (a saúde de uma Application não é avaliada pela raiz, por padrão): quem chega antes
 # dos CRDs falha e tenta de novo, pelo `retry` de cada filha.

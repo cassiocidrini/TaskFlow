@@ -32,6 +32,10 @@ spec:
     server: https://kubernetes.default.svc
     namespace: envoy-gateway-system
   syncPolicy:
+    # Automática desde a adoção conferida (Módulo 02, 2.6b): a primeira sincronização foi manual, com o diff revisado
+    automated:
+      prune: true
+      selfHeal: true
     retry:
       limit: 5
       backoff:
