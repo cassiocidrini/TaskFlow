@@ -13,8 +13,13 @@ on:
     branches: [main]
     # Um commit que muda SÓ um overlay (o PR de deploy, 2.6b) não publica imagem: não mudou código, e publicar abriria
     # outro PR de deploy, que publicaria de novo, para sempre (o build não é bit a bit reproduzível: digest sempre novo)
+    # Um commit que muda SÓ documentação também não: nada dela entra na imagem (o .dockerignore é allowlist), e a
+    # imagem nova seria igual à anterior, com outro digest, abrindo um PR de deploy que não muda nada. Um commit misto
+    # (código + docs) publica normalmente: o filtro só pula quando TODOS os arquivos casam
     paths-ignore:
       - 'k8s/overlays/**'
+      - 'docs/**'
+      - '**/*.md'
   # Rodar de novo sem commit novo (ex.: o primeiro run falhou por configuração do pacote)
   workflow_dispatch:
 
