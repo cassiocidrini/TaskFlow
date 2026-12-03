@@ -403,8 +403,9 @@ O Dependabot lê `uses:`, Dockerfile e compose, mas não comandos dentro de `run
 ## 📦 CD: a imagem publicada no GHCR (Etapa E.3)
 
 A cada merge na `main`, o workflow [`publish-image.yml`](../../.github/workflows/publish-image.yml) publica a imagem
-de produção no GitHub Container Registry, testada e atestada. É a primeira metade do CD: a entrega. O deploy
-(Kubernetes) é o Módulo 02.
+de produção no GitHub Container Registry, testada e atestada. É a primeira metade do CD: a entrega. A segunda metade,
+o deploy, é um **PR** aberto pelo próprio workflow (job `deploy-pr`, Módulo 02, 2.6b): ele troca o digest no overlay
+do Kubernetes, o CI roda, e o merge faz o Argo CD aplicar.
 
 ```text
 merge na main ─► "Publicar imagem" (push na main; também manual, só na main)
@@ -413,6 +414,8 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
   3. push: ghcr.io/cassiocidrini/taskflow:sha-<commit> (o commit) e :main (ponteiro); imutável é o digest
            ghcr.io/cassiocidrini/taskflow-migrate:sha-<commit>
   4. atestados assinados (Sigstore), presos ao digest: proveniência SLSA das duas imagens e o SBOM (CycloneDX) da API
+  5. job deploy-pr (2.6b): token de 1 h de um GitHub App → troca os dois digests em k8s/overlays/local → abre um PR
+     (o merge dele não dispara este workflow: paths-ignore k8s/overlays/**, senão seria um loop)
 ```
 
 | Decisão | Por quê |
@@ -423,6 +426,8 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
 | **`docker login`/`push` direto** | Sem `docker/login-action` nem `build-push-action`: cada action a menos é uma dependência a menos (E.2). As únicas actions novas são as oficiais de atestado (`actions/attest`), fixadas por SHA |
 | **Digest da saída do `push`** | É o que o registry de fato guardou. O `docker inspect` muda de comportamento com o image store do Docker (clássico × containerd) |
 | **Proveniência e SBOM atestados** | Qualquer pessoa confere: esta imagem saiu deste commit, por este workflow, e contém isto. Fecha a "imagem não assinada" do A08 (Módulo 06). O SBOM vem do Trivy, que já estava no pipeline |
+| **O deploy por PR de um GitHub App** (2.6b, ADR-0018) | Um PR aberto pelo `GITHUB_TOKEN` não dispara workflows, e os checks obrigatórios nunca rodariam. O App gera um token de 1 hora, só deste repositório, só com `contents` e `pull-requests`; a chave privada fica num *secret*, o Client ID numa *variable*. O `GITHUB_TOKEN` do job continua só leitura |
+| **`paths-ignore: k8s/overlays/**`** | O merge do PR de deploy é um push na `main`; sem o filtro, publicaria uma imagem nova (digest sempre novo), que abriria outro PR, num loop |
 | **Publicações em fila** (`cancel-in-progress: false`) | Um push cancelado no meio deixaria a `main` apontando para uma imagem e a `sha-` para outra |
 
 **Validado antes do merge, num registry local** (`registry:2` no lugar do GHCR): os mesmos comandos do workflow
@@ -578,8 +583,8 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 
 ## 🚧 Limitações e próximos passos
 
-- **Deploy não automatizado:** a imagem é publicada (E.3), mas nada a coloca no ar. O deploy por digest, com a migração
-  como Job antes do rollout, é o Módulo 02 (Kubernetes).
+- **Um PR de deploy por merge na `main`:** toda publicação gera um digest novo (build não reproduzível), inclusive a de
+  um commit só de documentação. O ambiente é local: produção seria promovida à mão, copiando o digest (Módulo 02).
 - **Scripts de instalação sem política:** o npm 11.19 roda os scripts de `postinstall` de qualquer dependência (só
   avisa). Um `allowScripts` no `package.json` com `strict-allow-scripts` faria de um script novo um erro de build
   (o vetor de worms como o Shai-Hulud, de 2025).

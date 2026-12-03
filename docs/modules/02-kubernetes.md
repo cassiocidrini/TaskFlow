@@ -2,9 +2,9 @@
 
 > **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 03/12/2026
 >
-> **Status:** 🚧 em construção, etapa **2.6a de 2.6** (os manifestos no Kustomize: a versão da aplicação num lugar só
-> por ambiente, o rollout automático ao mudar a configuração, e a validação dos manifestos no CI). Falta a 2.6b
-> (GitOps com o Argo CD e o digest atualizado por PR).
+> **Status:** 🚧 etapa **2.6b de 2.6** (GitOps com o Argo CD: o cluster seguindo a `main`, a ordem por ondas e a
+> migração como hook, a plataforma no Git como *app of apps*, e o PR de deploy aberto por um GitHub App). Falta só
+> registrar o primeiro deploy automático, que acontece depois do merge desta etapa.
 >
 > **Onde vive no código:** [`k8s/kind-config.yaml`](../../k8s/kind-config.yaml) (o cluster) ·
 > [`k8s/base/`](../../k8s/base/api.yaml) (API e Service) · [`postgres.yaml`](../../k8s/base/postgres.yaml) ·
@@ -58,7 +58,7 @@ trabalha continuamente para que o real fique igual ao declarado.
 | **2.4** | Kafka (StatefulSet KRaft) e os tópicos como Job; relay e consumers como Deployments da mesma imagem, sem probes (ADR-0014); **o Kafka fora do ar sem perder evento**, partições × réplicas e rollout de consumer com eventos fluindo | ✅ |
 | **2.5** | A entrada do cluster pela **Gateway API** (Envoy Gateway, com IP de LoadBalancer dado pelo cloud-provider-kind), escala automática (metrics-server + HPA), PodDisruptionBudget com espalhamento pelos nós, e NetworkPolicy; no caminho, a correção do IP do cliente atrás do proxy (`TRUST_PROXY_HOPS`, Módulo 06) | ✅ |
 | **2.6a** | Os manifestos no **Kustomize** (ADR-0017): base + overlays `local` e `prod`, o digest num lugar só por ambiente, ConfigMaps com hash (rollout automático), o bloco comum dos workers como patch, e a validação no CI (kubeconform) | ✅ |
-| 2.6b | GitOps com o **Argo CD**: o cluster seguindo o Git, a ordem por *sync waves* e *hooks*, a plataforma também no Git, e o digest atualizado por PR de um GitHub App | 🔜 |
+| **2.6b** | GitOps com o **Argo CD** (ADR-0018): o cluster seguindo a `main` (`selfHeal`, `prune`), a ordem por *sync waves* e a migração como *hook*, a plataforma como *app of apps* em projeto próprio, e o PR de deploy aberto por um GitHub App | ✅ |
 
 ---
 
@@ -631,6 +631,71 @@ k8s/overlays/prod/            HPA 3–10 e sem a liberação das cargas de medi�
   objetos; um `port: "oitenta"` no `HTTPRoute` reprova pelo schema do CRD. Kustomize e kubeconform em imagem por tag +
   digest, e os schemas por **commit** dos repositórios, nunca pela branch `master`.
 
+### GitOps: o cluster segue o Git (2.6b)
+
+O **Argo CD** é um *controller*, como o do Deployment, cujo "estado desejado" é um **repositório Git**: a cada poucos
+minutos, ele renderiza `k8s/overlays/local` da `main` (Kustomize, nativo nele), compara com o cluster e aplica a
+diferença ([ADR-0018](../adr/0018-gitops-com-argo-cd.md)). O mesmo laço de reconciliação da 2.1, um nível acima.
+
+| Recurso | O que se viu |
+|---|---|
+| **Seguir a `main`** | A revisão sincronizada é a da `origin/main` (o mesmo commit). Os objetos aplicados à mão nas etapas anteriores foram **adotados**, não recriados |
+| **`selfHeal`** | Um `kubectl scale --replicas=4` foi desfeito antes do primeiro quadro do `watch`; a NetworkPolicy do Kafka, apagada, voltou em **4 s** (`Initiated automated sync … networkpolicy kafka created`) |
+| **`prune`** | O Job `taskflow-migrate-074de6f` saiu do Git e foi apagado do cluster (`status: 'Pruned'` no log do controller). O que o Argo CD não aplicou (os Secrets, as cargas de medição, o Job criado à mão na 2.2) ele não toca |
+| **Testar uma branch** | `targetRevision` da Application apontado para a branch: as mudanças rodaram no ambiente antes do merge, e voltam para `main` depois |
+
+**A ordem, declarada** (`kustomization.yaml` da base, patches por tipo; `k8s-sync-order.spec.ts`): o Argo CD aplica
+uma onda e espera ela ficar `Healthy` antes da próxima.
+
+```text
+-3  Namespace            antes de tudo (num cluster vazio, sem ele nada com namespace existe)
+-2  NetworkPolicies      a rede fechada antes de qualquer pod novo
+-1  Postgres, Kafka e os ConfigMaps
+ 0  hooks: a migração (taskflow-migrate) e os tópicos (kafka-topics)
+ 1  API, workers, HPA, PDB, Gateway, HTTPRoute
+```
+
+Os dois Jobs viraram **hooks** `BeforeHookCreation`: a cada operação de sincronização, o Argo CD apaga o anterior,
+cria de novo e espera terminar. Isso acabou com o `kubectl wait` e com o **commit no nome do Job** (o template de um Job
+é imutável, e cada versão precisava de um Job novo, trocado à mão). O hook roda só quando há sincronização (um commit
+novo, um drift desfeito): ~3 s com `No pending migrations`.
+
+**Dois projetos, pelo menor privilégio.** O Argo CD aplica como administrador do cluster; com o projeto `default` (que
+permite tudo), um manifesto num PR poderia criar um `ClusterRoleBinding`, e o Git viraria acesso de administrador. O
+`taskflow` só pode este repositório, o namespace `taskflow` e dois objetos de cluster (Namespace e GatewayClass); o
+`platform` pode CRDs, RBAC de cluster e os namespaces da plataforma.
+
+### A plataforma no Git: *app of apps* (2.6b)
+
+Uma Application raiz (`platform`) aplica a pasta `k8s/argocd/platform/`, que só contém **outras** Applications, uma por
+componente, com versão fixa: os CRDs da Gateway API (o repositório oficial, pelo commit da v1.6.3, canal standard), os
+CRDs e o controller do Envoy Gateway (charts OCI v1.10.0) e o metrics-server (chart 3.14.0 com a imagem 0.9.1 e o
+argumento do kind). Mudar a versão de um componente passou a ser um PR.
+
+A **adoção** do que já estava instalado foi feita com as filhas em sincronização **manual**, revisando antes o que
+mudaria, e com uma sonda contínua na entrada:
+
+| Componente | Resultado |
+|---|---|
+| CRDs (Gateway API e Envoy Gateway) | Adotados sem mudança de conteúdo; só a política `safe-upgrades` foi reaplicada |
+| Envoy Gateway | Os 17 recursos com os **mesmos nomes** (`releaseName: eg`, o release que gerou o `install.yaml`), então adotados, não duplicados. Com outro nome, o Helm criaria um segundo controller disputando o mesmo Gateway. Os pods foram recriados (o template do chart difere do `install.yaml`), e a sonda seguiu em `200` |
+| metrics-server | **A sincronização falhou no meio:** o seletor do Deployment no chart (`app.kubernetes.io/*`) é diferente do `components.yaml` (`k8s-app`), e seletor é **imutável**. O Service novo já tinha sido aplicado e ficou sem pods: métricas fora, e o HPA da API parado (`ScalingActive=False`), deixando o `taskflow` `Degraded`. Resolvido recriando o Deployment. **Revisar a adoção por nome não basta: qualquer campo imutável com valor diferente quebra** |
+
+Depois da adoção conferida, as filhas passaram a automáticas, e a raiz aplicou a mudança sozinha a partir do commit.
+
+### O deploy vira um PR (2.6b)
+
+Ao fim do `publish-image.yml`, o job `deploy-pr` troca os dois digests no `overlays/local`
+(`scripts/k8s/set-image-digest.sh`, por linha, para não apagar os comentários como o `kustomize edit` faria) e abre um
+**PR**. O CI roda nele; mergeado, o Argo CD aplica, com a migração antes da API.
+
+- **Por um GitHub App:** um PR aberto pelo `GITHUB_TOKEN` não dispara workflows (proteção do GitHub contra loop), e os
+  checks obrigatórios nunca rodariam. O token do App vale 1 hora, só neste repositório, só com `contents` e
+  `pull-requests`, e os commits saem como `taskflow-deploy-cassio[bot]`.
+- **Sem loop do próprio CD:** o `publish-image.yml` ignora pushes que só mudam `k8s/overlays/**`. Sem isso, o merge do
+  PR de deploy publicaria uma imagem nova (digest sempre novo: o build não é bit a bit reproduzível), que abriria outro
+  PR, para sempre.
+
 ---
 
 ## 📋 Como reproduzir
@@ -986,6 +1051,32 @@ sed -i 's/^LOG_LEVEL=debug$/LOG_LEVEL=info/' k8s/base/config/api.env && kubectl 
 kubectl -n taskflow get configmap
 ```
 
+### 21. O Argo CD e o bootstrap do GitOps (2.6b)
+
+```bash
+kubectl create namespace argocd
+curl -LO "https://raw.githubusercontent.com/argoproj/argo-cd/79451a971995f2e3d61cb6dd222755f78c172afd/manifests/install.yaml"
+echo "e26d1a14dac27b38af2929a6936954da00f00d4b9721acae37d2fd1c59b2f88d  install.yaml" | sha256sum --check   # v3.6.4
+kubectl apply -n argocd --server-side --force-conflicts -f install.yaml && rm install.yaml
+
+kubectl apply -f k8s/argocd/ -f k8s/argocd/platform/    # os projetos, o registry OCI e as raízes: o único apply à mão
+kubectl -n argocd get applications                      # taskflow e platform (e as 4 filhas) Synced/Healthy
+
+# A interface: senha inicial do admin (troque, e apague o Secret depois do primeiro acesso)
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n argocd port-forward svc/argocd-server 8443:443
+
+# selfHeal: as duas mudanças à mão são desfeitas em segundos
+kubectl -n taskflow scale deployment taskflow-relay --replicas=4
+kubectl -n taskflow delete networkpolicy kafka
+
+# Testar uma branch no ambiente, antes do merge (e voltar para a main com o apply de k8s/argocd/)
+kubectl -n argocd patch application taskflow --type merge -p '{"spec":{"source":{"targetRevision":"<branch>"}}}'
+```
+
+O cloud-provider-kind (passo 15) roda **na sua máquina**, fora do cluster: depois de reiniciar a máquina, suba de novo,
+senão a entrada responde `000` (o Service continua com o `EXTERNAL-IP` anotado, mas ninguém atende nele).
+
 Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Secrets precisam ser criados de novo
 (não estão no Git).
 
@@ -1029,6 +1120,13 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | 32 | **(2.6a)** Todo `apply -k` mostrou `configured` nos StatefulSets, no PDB, no HTTPRoute e nas NetworkPolicies, mesmo sem mudança | O verbo é um palpite do `kubectl` a partir do patch que ele calcula, não a prova de mudança | A prova: `kubectl diff -k` vazio e a `generation` do StatefulSet do Postgres parada em 3 (o pod do Kafka seguia sendo o de 26/11) |
 | 33 | **(2.6a)** O `git diff --stat k8s/base/config/api.env` saiu vazio, e isso não provava que o arquivo tinha voltado ao original | O arquivo era novo (ainda fora do Git): o `git diff` não compara arquivo não monitorado | Conferido pelo conteúdo (`grep LOG_LEVEL`) e pelo cluster (`kubectl diff -k` vazio) |
 | 34 | **(2.6a)** Dois padrões do CodeQL no teste dos overlays: uma regex montada com o nome da imagem (pego antes do PR) e, no PR, *Missing regular expression anchor* (High) numa regex que procurava `ghcr.io/...` sem `^` | Escape parcial (o problema 7 de novo); e uma regex de endereço sem âncora casa em qualquer ponto do texto (numa validação de URL de verdade, `https://atacante.com/?ghcr.io/...` passaria). A entrada era um arquivo do repositório, mas o CodeQL barra o **padrão**, e está certo | Sem regex sobre endereço: comparação de linhas (`indexOf`) e prefixo fixo (`startsWith`). A mutação (digest de volta na base) continua reprovando |
+| 35 | **(2.6b)** A validação das definições do Argo CD deu `1 resource, Errors: 1` | O `cat` juntou dois arquivos sem o separador `---`: um documento YAML só, com chaves repetidas | `awk` pondo `---` no começo de cada arquivo |
+| 36 | **(2.6b)** O cloud-provider-kind instalou os CRDs da Gateway API sozinho, e o `apply --server-side` do Envoy Gateway foi recusado (`conflicts with "cloud-provider-kind"`) | Ele implementa Gateway API por padrão e ficou **dono** (*field manager*) dos campos dos CRDs | Cada ferramenta num papel só (o problema 21, revisitado ao trazer a plataforma para o Git) |
+| 37 | **(2.6b)** Uma Application sem namespace de destino não casaria com o projeto `platform` | Os destinos permitidos do projeto têm namespace; a dos CRDs (objetos de cluster) não tinha | `namespace: envoy-gateway-system`, ignorado para objetos de cluster, só para casar com o projeto |
+| 38 | **(2.6b)** A adoção do metrics-server falhou no meio: `spec.selector … field is immutable` | O chart usa `app.kubernetes.io/*` no seletor; o `components.yaml`, `k8s-app`. O Service novo já tinha sido aplicado e ficou sem pods: métricas fora, HPA parado, `taskflow` `Degraded` | Deployment antigo apagado e recriado pelo Argo CD. A revisão de adoção precisa olhar campos imutáveis, não só nomes |
+| 39 | **(2.6b)** Depois de reiniciar a máquina, a entrada respondia `000`, com o `EXTERNAL-IP` ainda no Service | O cloud-provider-kind é um processo na máquina, não no cluster; o reboot o derrubou, e o status do Service guarda o último valor | Subir de novo o cloud-provider-kind. Numa nuvem, o balanceador é gerenciado e sempre de pé |
+| 40 | **(2.6b)** A primeira versão do PR de deploy seria um loop infinito | O merge do PR de deploy é um push na `main`, que publicaria uma imagem nova (digest sempre novo), que abriria outro PR | `paths-ignore: k8s/overlays/**` no `publish-image.yml`, antes do primeiro run |
+| 41 | **(2.6b)** A variável `DEPLOY_APP_CLIENT_ID` foi gravada com o texto do exemplo (`Iv23…`) | O comando de exemplo trazia o valor encurtado, e foi colado como estava | Gravada de novo com o Client ID do App; o `gh variable list` mostra o valor (variável não é segredo) |
 
 ---
 
@@ -1119,6 +1217,18 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | `npm run k8s:validate` | 23 objetos válidos em cada ambiente, `Skipped: 0` (inclusive `Gateway`, `GatewayClass` e `HTTPRoute`). **Mutações:** `readinesProbe` (3 inválidos) e `port: "oitenta"` no `HTTPRoute` (1 inválido) |
 | Testes | `k8s-overlays.spec.ts` (5) e os de manifesto adaptados (18 no total). **Mutações:** digest de volta na base, overlay sem o digest da migração, worker sem o rótulo, bloco comum com outra imagem: todas reprovando |
 
+**2.6b — GitOps**
+
+| Experimento | Resultado |
+|---|---|
+| Argo CD v3.6.4 | 7 componentes `Running` em ~1 min; o *patch* mais novo da linha 3.6 (o 3.6.3 corrige 4 HIGH no próprio Argo CD), escolhido acima da regra das duas semanas |
+| A Application `taskflow` | `Synced`/`Healthy` na revisão `9d03297`, a mesma da `origin/main`; 23 recursos adotados |
+| `selfHeal` | Escala para 4 desfeita antes do primeiro quadro do `watch`; NetworkPolicy do Kafka recriada em 4 s |
+| Ondas e hooks (testados pela branch) | `taskflow-migrate` (3 s, `No pending migrations`) e `kafka-topics` (10 s) como hooks; o Job `taskflow-migrate-074de6f` podado |
+| Plataforma (*app of apps*) | 4 filhas adotadas com sincronização manual e sonda na entrada (`200` durante o sync do Envoy Gateway); o metrics-server falhou no seletor e foi recriado; depois, todas automáticas, atualizadas pela raiz a partir do commit |
+| Ao fim | 6 Applications `Synced`/`Healthy` |
+| Testes | `k8s-sync-order.spec.ts` (5) e `set-image-digest.spec.ts` (4). **Mutações:** a API antes da migração, o Job sem `BeforeHookCreation`, o namespace na onda 0 e a troca de digest por prefixo (que trocaria também a migração): todas reprovando. `actionlint` limpo no `publish-image.yml` |
+
 ---
 
 ## 🔄 Como este módulo evoluiu com o projeto
@@ -1135,6 +1245,7 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | Acesso só por `port-forward`; rede plana; 2 réplicas fixas | **(2.5)** Gateway API com IP de LoadBalancer; NetworkPolicy negando por padrão; HPA de 2 a 5; PDB e espalhamento obrigatório | A entrada, a escala e a manutenção de um cluster real, cada uma medida com carga e sem erro |
 | O rate limit "por IP" sem considerar proxy | **(2.5)** `TRUST_PROXY_HOPS` na app + NetworkPolicy na rede, com a falha e a brecha medidas antes de cada correção | Confiar num header é decisão de aplicação **e** rede; uma sem a outra é um buraco |
 | Arquivos aplicados um a um; digest em 5 lugares; ConfigMap sem rollout; workers repetidos | **(2.6a)** Kustomize: base + overlays, `images:` por ambiente, ConfigMaps com hash, bloco comum como patch, validação estrita no CI | O que era lembrança de alguém virou estrutura: a versão num lugar, a configuração que reinicia sozinha, o manifesto inválido barrado antes do cluster |
+| `kubectl apply` à mão, drift parado, ordem por `kubectl wait`, digest trocado à mão, plataforma fora do repositório | **(2.6b)** Argo CD: o cluster segue a `main` (`selfHeal`, `prune`), ondas e hooks, *app of apps* em projeto próprio, e o PR de deploy aberto por um GitHub App | O deploy vira um merge revisado; o Git diz o que está rodando, e o que não está no Git não fica no cluster |
 | Módulo planejado "para um ambiente Linux dedicado" | Feito no Linux de desenvolvimento, com kind | O kind roda o Kubernetes oficial em containers: não precisa de máquina dedicada |
 
 ---
@@ -1142,7 +1253,14 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 ## 🚧 Limitações e próximos passos
 
 - **Secrets criados à mão:** num cluster novo, alguém precisa rodar o `kubectl create secret` (e guardar os valores
-  fora). O caminho de produção é o External Secrets Operator lendo de um cofre, ou Sealed Secrets/SOPS no Git.
+  fora), e o Argo CD não os conhece. O caminho de produção é o External Secrets Operator lendo de um cofre, ou Sealed
+  Secrets/SOPS no Git.
+- **O bootstrap do GitOps é manual:** a instalação do Argo CD (as imagens dele por tag, como o projeto as publica) e o
+  `kubectl apply -f k8s/argocd/` das raízes. Daí em diante, tudo vem do Git.
+- **O balanceador do kind vive fora do cluster:** o cloud-provider-kind é um processo na máquina; um reboot derruba a
+  entrada até alguém subi-lo de novo.
+- **Um PR de deploy por merge na `main`** (inclusive de documentação): o build não é reproduzível, e toda publicação
+  gera um digest novo.
 - **Postgres sem backup, sem réplica e como root:** um pod, um disco local, `RECLAIM POLICY: Delete`, e a imagem
   oficial rodando com o usuário padrão. Em produção, um banco gerenciado (ou um operador como o CloudNativePG).
   Por isso o namespace fica em `enforce: baseline`, com o `restricted` só avisando: endurecer o Postgres (uid 999,
@@ -1164,7 +1282,6 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - **Consumers sem escala automática:** o sinal deles é o lag, não a CPU (KEDA), e o teto é o número de partições.
 - **O nome do Service do Envoy no `k6-rollout-gateway.yaml`** é gerado pelo Envoy Gateway (hash de `namespace/nome` do
   Gateway): estável enquanto o Gateway não for renomeado.
-- **A ordem banco → migração → API é manual** (`kubectl wait`); automatizá-la é a 2.6.
 - **Telemetria desligada no cluster** (`OTEL_SDK_DISABLED`): ainda não há coletor lá dentro. Com isso, ninguém vê
   no cluster o backlog da outbox, o lag dos consumers nem as reentregas: os alertas `OutboxStalled` e
   `ConsumerLagHigh` existem só no Prometheus do compose. É a lacuna aceita pelo ADR-0014 (workers sem probes).
@@ -1173,13 +1290,8 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   num serviço gerenciado (MSK, Confluent Cloud).
 - **Push desligado no cluster:** sem `PUSH_QUEUE_URL`, o `notifications` grava a notificação e não enfileira o push
   (não há SQS no cluster; o fluxo com LocalStack é o do Módulo 13.7).
-- **A ordem Kafka → tópicos → workers é manual** (`kubectl wait`), como a do banco; automatizar é a 2.6.
-- **ConfigMaps órfãos:** cada configuração nova deixa o ConfigMap do hash anterior no cluster; o `apply` não apaga
-  (2.6b: o *prune* do Argo CD).
 - **O overlay `prod` é só validado:** renderiza e passa no schema, mas nunca foi aplicado num cluster de produção.
 - **Erro de boot fora do JSON:** o que acontece antes de o pino assumir sai em texto.
-- **O digest é atualizado à mão** (agora num lugar só, o overlay), e o sufixo do nome do Job de migração também.
-  Automatizar (o PR do digest e a migração como hook) é a 2.6b.
 - **Cluster local, de um computador:** sem alta disponibilidade do control-plane (um nó só) nem nós em zonas
   diferentes. Os conceitos são os mesmos de um cluster gerenciado (EKS, GKE); a operação do control-plane, não.
 
@@ -1214,7 +1326,10 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - [x] PDB e espalhamento obrigatório, com um drain sob carga sem erro (2.5)
 - [x] Kustomize: base + overlays `local` e `prod`, digest num lugar só, ConfigMaps com hash e o bloco dos workers como patch (2.6a)
 - [x] Manifestos validados no CI (kubeconform estrito, Kubernetes 1.37 + CRDs), com mutações reprovando (2.6a)
-- [ ] GitOps com o Argo CD e o digest por PR (2.6b)
+- [x] Argo CD seguindo a `main`, com `selfHeal` e `prune` provados (2.6b)
+- [x] A ordem por ondas e a migração como hook, testadas (2.6b)
+- [x] A plataforma como *app of apps*, em projeto próprio, com a adoção revisada (2.6b)
+- [x] O PR de deploy por um GitHub App, sem loop do CD (2.6b; o primeiro run é registrado depois do merge)
 
 ### Perguntas de entrevista (2.1)
 
@@ -1311,6 +1426,22 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - **"Como você valida manifestos no CI?"** Renderizando cada ambiente e validando com o kubeconform contra o schema
   da versão do cluster e dos CRDs, em modo estrito: campo desconhecido reprova (o `kubectl apply` o descartaria em
   silêncio).
+
+### Perguntas de entrevista (2.6b)
+
+- **"O que é GitOps?"** O cluster segue o Git: um controller dentro do cluster (Argo CD, Flux) compara o que está no
+  repositório com o que está rodando e aplica a diferença. O deploy vira um merge, o drift some, e o rollback é um
+  `git revert`. O CI não precisa de credencial do cluster.
+- **"Como você garante a ordem banco → migração → API?"** Ondas de sincronização e a migração como hook: o Argo CD só
+  aplica a API depois do hook terminar com sucesso; uma migração que falha para a sincronização.
+- **"O Argo CD tem acesso de administrador ao cluster. Isso não é perigoso?"** É, por isso cada aplicação fica num
+  `AppProject` que limita repositórios, namespaces e tipos de objeto de cluster. Sem isso, um PR viraria acesso de
+  administrador.
+- **"Como o pipeline atualiza a versão no Git sem entrar em loop?"** Um PR (por um GitHub App, porque o `GITHUB_TOKEN`
+  não dispara workflows) e um filtro no gatilho da publicação: commits que só mudam o overlay não publicam imagem.
+- **"Você adotou componentes já instalados num GitOps. O que pode dar errado?"** Nomes diferentes (duplicação: resolvida
+  com o mesmo release name) e campos imutáveis diferentes (o seletor do metrics-server: a sincronização falhou no meio e
+  derrubou as métricas). Revisar o diff com sincronização manual antes de ligar o automático.
 
 ---
 

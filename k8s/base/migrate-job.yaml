@@ -1,17 +1,25 @@
-# A migração do banco como Job (Módulo 02, etapa 2.2): roda `prisma migrate deploy` UMA vez, antes da API.
+# A migração do banco (Módulo 02): roda `prisma migrate deploy` antes da API.
 #
 # Job, e não no boot da API nem num initContainer dela: com várias réplicas, cada uma tentaria migrar ao subir
-# (corrida), e a API precisaria de permissão de DDL no banco. É o desenho da imagem (target `migrate`, Módulo 03 E.1)
-# virando realidade. Um Job roda o processo até TERMINAR COM SUCESSO; um Deployment o mantém vivo para sempre.
+# (corrida), e a API precisaria de permissão de DDL no banco. É o desenho da imagem (target `migrate`, Módulo 03 E.1).
 #
-# O nome leva o commit: o template de um Job é IMUTÁVEL (não se "atualiza" um Job que já rodou). Cada versão é um
-# Job novo, e o histórico diz qual migração rodou com qual versão. A ordem (banco pronto → Job completo → API) é
-# garantida à mão nesta etapa, com `kubectl wait`; automatizá-la é a 2.6.
+# Desde a 2.6b, um HOOK do Argo CD: em cada sincronização, ele apaga o Job anterior (`BeforeHookCreation`), cria este
+# de novo e espera terminar, na onda 0: depois do Postgres pronto (onda -1) e antes da API (onda 1). Isso substitui o
+# `kubectl wait` à mão (2.2) e o nome por commit (`taskflow-migrate-<commit>`), que existia porque o template de um
+# Job é imutável e cada versão precisava de um Job novo; trocado à mão a cada imagem. O hook roda a cada OPERAÇÃO de
+# sincronização, e o Argo CD só sincroniza quando há diferença (um commit novo, um drift desfeito pelo self-heal): com
+# a aplicação em dia, não roda. Quando roda sem migração nova, o `prisma migrate deploy` responde `No pending
+# migrations` em ~3 s (medido).
+# Uma migração que falha deixa a sincronização `Failed`, e a onda 1 (a API nova) não é aplicada.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: taskflow-migrate-074de6f
+  name: taskflow-migrate
   namespace: taskflow
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: '0'
   labels:
     app.kubernetes.io/name: taskflow-migrate
     app.kubernetes.io/part-of: taskflow
@@ -39,8 +47,7 @@ spec:
       containers:
         - name: migrate
           # A imagem de migração do MESMO commit da API, por digest: o digest vem do `images:` do overlay (2.6a), junto
-          # com o da API. O sufixo do nome do Job (o commit) ainda é trocado à mão; com o Argo CD (2.6b), a migração
-          # vira um hook de sincronização e o nome por commit deixa de ser necessário
+          # com o da API
           image: ghcr.io/cassiocidrini/taskflow-migrate
           env:
             - name: POSTGRES_PASSWORD

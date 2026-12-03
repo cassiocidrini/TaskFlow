@@ -1,0 +1,44 @@
+# O Envoy Gateway v1.10.0, o controller da Gateway API (Módulo 02, 2.5 e 2.6b; ADR-0015). Antes, `kubectl apply` do
+# `install.yaml` da release.
+#
+# `releaseName: eg`: o `install.yaml` da release é gerado deste mesmo chart com o release `eg`, e os nomes dos objetos
+# derivam dele (`eg-gateway-helm-certgen`, os papéis RBAC...). Com outro nome, o Helm geraria objetos NOVOS ao lado dos
+# antigos: dois controllers disputando o mesmo Gateway, uma queda da entrada. Com `eg`, o Argo CD ADOTA os que existem.
+#
+# `crds.enabled: false`: os CRDs vêm das duas Applications anteriores (a Gateway API no canal standard e os do Envoy
+# Gateway), e não do subchart, que traria o canal experimental (recusado pela política `safe-upgrades`, 2.5).
+#
+# Onda 0: depois dos CRDs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '0'
+spec:
+  project: platform
+  source:
+    repoURL: registry-1.docker.io/envoyproxy
+    chart: gateway-helm
+    targetRevision: v1.10.0
+    helm:
+      releaseName: eg
+      skipCrds: true
+      valuesObject:
+        crds:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    # Automática desde a adoção conferida (Módulo 02, 2.6b): a primeira sincronização foi manual, com o diff revisado
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

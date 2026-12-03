@@ -31,6 +31,8 @@ configMapGenerator:
     envs:
       - config/api.env
     options:
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'
       labels:
         app.kubernetes.io/name: taskflow-api
         app.kubernetes.io/part-of: taskflow
@@ -39,6 +41,8 @@ configMapGenerator:
     envs:
       - config/workers.env
     options:
+      annotations:
+        argocd.argoproj.io/sync-wave: '-1'
       labels:
         app.kubernetes.io/name: taskflow-workers
         app.kubernetes.io/part-of: taskflow
@@ -49,3 +53,94 @@ patches:
     target:
       kind: Deployment
       labelSelector: app.kubernetes.io/component=worker
+
+# A ORDEM de sincronização no Argo CD (2.6b): ele aplica uma onda, espera tudo dela ficar Healthy, e só então a próxima.
+# Antes, era `kubectl wait` à mão. Os dois Jobs (migração e tópicos) são hooks na onda 0, anotados no próprio arquivo.
+#   -3  Namespace                               antes de tudo: sem ele, nada com namespace existe (num cluster vazio)
+#   -2  NetworkPolicies                         a rede fechada antes de qualquer pod novo
+#   -1  Postgres, Kafka e os ConfigMaps          as dependências
+#    0  hooks: migração e tópicos               depois do banco e do broker prontos, antes de quem os usa
+#    1  API, workers, HPA, PDB, Gateway, rota   só com o schema migrado e os tópicos criados
+# O nome no patch (`qualquer`) é ignorado: com `target`, o Kustomize aplica o patch a todo objeto que casa com ele
+  - target:
+      kind: Namespace
+    patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '-3'
+  - target:
+      kind: NetworkPolicy
+    patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '-2'
+  - target:
+      kind: StatefulSet
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '-1'
+  - target:
+      kind: Service
+      name: postgres|kafka
+    patch: |-
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '-1'
+  - target:
+      kind: Deployment
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '1'
+  - target:
+      kind: HorizontalPodAutoscaler
+    patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '1'
+  - target:
+      kind: PodDisruptionBudget
+    patch: |-
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '1'
+  - target:
+      kind: Gateway
+    patch: |-
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '1'
+  - target:
+      kind: HTTPRoute
+    patch: |-
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: qualquer
+        annotations:
+          argocd.argoproj.io/sync-wave: '1'

@@ -4,14 +4,18 @@
 # A lista aqui e a do compose são conferidas pelo test/unit/k8s-workers-manifest.spec.ts: se só uma mudar, o cluster
 # e o desenvolvimento passam a ter contratos diferentes.
 #
-# Idempotente (`--if-not-exists`): rodar de novo não muda nada. Como todo Job, o template é imutável: para rodar de
-# novo (um tópico novo), `kubectl delete job kafka-topics` e `apply`. A ordem (Kafka pronto → tópicos → workers) é
-# garantida à mão com `kubectl wait`; automatizá-la é a 2.6.
+# Idempotente (`--if-not-exists`): rodar de novo não muda nada. Desde a 2.6b, um HOOK do Argo CD na onda 0: recriado
+# a cada sincronização (`BeforeHookCreation`), depois do Kafka pronto (onda -1) e antes dos workers (onda 1). Tópico
+# novo = só acrescentar a linha aqui e no compose; o `kubectl delete job` à mão deixou de existir.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: kafka-topics
   namespace: taskflow
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: '0'
   labels:
     app.kubernetes.io/name: kafka-topics
     app.kubernetes.io/part-of: taskflow

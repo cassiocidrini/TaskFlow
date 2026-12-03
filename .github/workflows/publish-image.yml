@@ -11,6 +11,10 @@ name: Publicar imagem
 on:
   push:
     branches: [main]
+    # Um commit que muda SÓ um overlay (o PR de deploy, 2.6b) não publica imagem: não mudou código, e publicar abriria
+    # outro PR de deploy, que publicaria de novo, para sempre (o build não é bit a bit reproduzível: digest sempre novo)
+    paths-ignore:
+      - 'k8s/overlays/**'
   # Rodar de novo sem commit novo (ex.: o primeiro run falhou por configuração do pacote)
   workflow_dispatch:
 
@@ -29,6 +33,12 @@ jobs:
     # Só a `main` publica, inclusive no disparo manual
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # O que o job do PR de deploy precisa saber: os nomes e os digests publicados
+    outputs:
+      app: ${{ steps.names.outputs.app }}
+      migrate: ${{ steps.names.outputs.migrate }}
+      app_digest: ${{ steps.push.outputs.app_digest }}
+      migrate_digest: ${{ steps.push.outputs.migrate_digest }}
     permissions:
       contents: read
       # Publicar no GHCR com o GITHUB_TOKEN (sem segredo cadastrado)
@@ -165,3 +175,74 @@ jobs:
       - name: Logout do GHCR
         if: always()
         run: docker logout ghcr.io
+
+  # A segunda metade do CD (Módulo 02, 2.6b; ADR-0018): um PR que troca o digest no overlay local. Mergeado, o Argo CD
+  # aplica. O deploy vira um merge revisado, e o histórico do Git é o histórico de deploy.
+  #
+  # Com o token de um GitHub App, e não com o GITHUB_TOKEN: um PR aberto pelo GITHUB_TOKEN NÃO dispara workflows (o
+  # GitHub evita loops), e os checks obrigatórios do Ruleset nunca rodariam, deixando o PR impossível de mergear. O token
+  # do App vale 1 hora, só neste repositório, só com as duas permissões pedidas abaixo (e o App só tem essas).
+  deploy-pr:
+    name: PR de deploy (overlay local)
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # O GITHUB_TOKEN deste job só lê: quem escreve é o token do App
+    permissions:
+      contents: read
+    steps:
+      - name: Token do GitHub App (1 hora, só este repositório)
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          # Menos do que o App pode: só o necessário para criar a branch e abrir o PR
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Trocar o digest no overlay e abrir o PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          APP: ${{ needs.publish.outputs.app }}
+          MIGRATE: ${{ needs.publish.outputs.migrate }}
+          APP_DIGEST: ${{ needs.publish.outputs.app_digest }}
+          MIGRATE_DIGEST: ${{ needs.publish.outputs.migrate_digest }}
+        run: |
+          set -euo pipefail
+          short="${GITHUB_SHA::7}"
+          branch="deploy/local-${short}"
+          overlay=k8s/overlays/local/kustomization.yaml
+
+          # Rodar de novo no mesmo commit (workflow_dispatch) não abre um segundo PR
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "A branch $branch já existe: PR de deploy já aberto para este commit"
+            exit 0
+          fi
+
+          bash scripts/k8s/set-image-digest.sh "$overlay" "$APP" "$APP_DIGEST"
+          bash scripts/k8s/set-image-digest.sh "$overlay" "$MIGRATE" "$MIGRATE_DIGEST"
+          if git diff --quiet; then
+            echo "O overlay já está nestes digests: nada a fazer"
+            exit 0
+          fi
+
+          # O commit sai em nome do App (`<slug>[bot]`), com o e-mail que o GitHub liga à conta dele
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "deploy(local): imagem do commit ${short}" \
+            -m "API: ${APP}@${APP_DIGEST}" -m "Migração: ${MIGRATE}@${MIGRATE_DIGEST}"
+          git push origin "$branch"
+
+          gh pr create --base main --head "$branch" \
+            --title "deploy(local): imagem do commit ${short}" \
+            --body "Troca o digest do ambiente local para a imagem publicada do commit ${GITHUB_SHA} (testada pelo smoke e pelo Trivy, com proveniência atestada). Mergeado, o Argo CD aplica: a migração roda como hook antes da API nova. Aberto pelo job deploy-pr do publish-image.yml (Módulo 02, 2.6b).
+
+          - API: \`${APP}@${APP_DIGEST}\`
+          - Migração: \`${MIGRATE}@${MIGRATE_DIGEST}\`"
+
