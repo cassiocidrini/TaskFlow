@@ -1,0 +1,37 @@
+# O metrics-server (Módulo 02, 2.5 e 2.6b): o consumo de CPU e memória de cada pod, para o `kubectl top` e o HPA.
+# Antes, `kubectl apply` do `components.yaml` da release e um `kubectl patch` à mão para o argumento do kind; agora os
+# dois no Git.
+#
+# O chart 3.14.0 instala a 0.9.0; a imagem é fixada na 0.9.1, a que já roda (adotar não pode virar um downgrade).
+# `--kubelet-insecure-tls`: o certificado do kubelet do kind é autoassinado e não traz o IP do nó. SÓ num cluster
+# local; num cluster de produção, o kubelet tem certificado assinado pela CA do cluster, e este argumento sai.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: metrics-server
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '0'
+spec:
+  project: platform
+  source:
+    repoURL: https://kubernetes-sigs.github.io/metrics-server/
+    chart: metrics-server
+    targetRevision: 3.14.0
+    helm:
+      releaseName: metrics-server
+      valuesObject:
+        image:
+          tag: v0.9.1
+        args:
+          - --kubelet-insecure-tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

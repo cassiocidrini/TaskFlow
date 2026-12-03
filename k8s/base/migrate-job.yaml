@@ -6,8 +6,10 @@
 # Desde a 2.6b, um HOOK do Argo CD: em cada sincronização, ele apaga o Job anterior (`BeforeHookCreation`), cria este
 # de novo e espera terminar, na onda 0: depois do Postgres pronto (onda -1) e antes da API (onda 1). Isso substitui o
 # `kubectl wait` à mão (2.2) e o nome por commit (`taskflow-migrate-<commit>`), que existia porque o template de um
-# Job é imutável e cada versão precisava de um Job novo; trocado à mão a cada imagem. O custo: o hook roda em TODA
-# sincronização, inclusive nas do self-heal. O `prisma migrate deploy` é idempotente (`No pending migrations`).
+# Job é imutável e cada versão precisava de um Job novo; trocado à mão a cada imagem. O hook roda a cada OPERAÇÃO de
+# sincronização, e o Argo CD só sincroniza quando há diferença (um commit novo, um drift desfeito pelo self-heal): com
+# a aplicação em dia, não roda. Quando roda sem migração nova, o `prisma migrate deploy` responde `No pending
+# migrations` em ~3 s (medido).
 # Uma migração que falha deixa a sincronização `Failed`, e a onda 1 (a API nova) não é aplicada.
 apiVersion: batch/v1
 kind: Job

@@ -1,0 +1,35 @@
+# Os CRDs oficiais da Gateway API, canal standard, v1.6.3 (Módulo 02, 2.5 e 2.6b; ADR-0015). Do repositório do projeto,
+# pelo COMMIT da tag (imutável), a pasta com os CRDs standard e a política `safe-upgrades` (que recusa CRDs
+# experimentais por cima destes). Antes, `kubectl apply --server-side` à mão do `standard-install.yaml`.
+#
+# Onda -2: antes do Envoy Gateway, que os usa. Sincronização MANUAL na adoção (ver platform.yaml): o diff na interface
+# tem que mostrar só rótulos do Argo CD, porque o conteúdo é o mesmo que já está no cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-api-crds
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '-2'
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/kubernetes-sigs/gateway-api.git
+    # A tag v1.6.3, pelo commit
+    targetRevision: c0836133e24073fcdcdbb1713aba3cc73a89d0b5
+    path: config/crd/standard
+  destination:
+    server: https://kubernetes.default.svc
+    # Só objetos de cluster aqui (CRDs e a política), para os quais o namespace é ignorado; ele existe para casar com os
+    # destinos permitidos no projeto `platform`, que são todos com namespace
+    namespace: envoy-gateway-system
+  syncPolicy:
+    syncOptions:
+      # CRDs grandes demais para a anotação do `apply` comum (o mesmo motivo do --server-side da 2.5)
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

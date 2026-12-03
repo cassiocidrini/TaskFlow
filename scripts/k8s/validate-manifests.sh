@@ -30,6 +30,6 @@ done
 echo "== argocd"
 # `---` no começo de cada arquivo: sem ele, o `cat` juntaria dois arquivos num documento YAML só (erro de chave
 # repetida, pego na primeira execução)
-awk 'FNR == 1 { print "---" } { print }' "$ROOT"/k8s/argocd/*.yaml |
+find "$ROOT/k8s/argocd" -name '*.yaml' -print0 | sort -z | xargs -0 awk 'FNR == 1 { print "---" } { print }' |
   docker run --rm -i "$KUBECONFORM" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
     -schema-location "$K8S_SCHEMAS" -schema-location "$CRD_SCHEMAS" -

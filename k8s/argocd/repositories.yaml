@@ -1,0 +1,19 @@
+# O registry OCI dos charts do Envoy Gateway, declarado ao Argo CD (Módulo 02, 2.6b). Um chart Helm num registry OCI
+# (como o Docker Hub) precisa ser registrado como repositório com `enableOCI`; um repositório Helm comum (o do
+# metrics-server) e um Git público, não.
+#
+# É um Secret só por convenção do Argo CD (repositórios ficam em Secrets com este rótulo, porque normalmente levam
+# credenciais). Este NÃO tem credencial: o registry é público. Por isso pode ir para o Git; um repositório privado
+# exigiria a senha fora do Git, como os Secrets do TaskFlow.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-envoyproxy-oci
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: envoyproxy
+  type: helm
+  url: registry-1.docker.io/envoyproxy
+  enableOCI: 'true'
