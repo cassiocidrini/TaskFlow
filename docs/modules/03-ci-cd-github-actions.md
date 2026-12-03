@@ -415,7 +415,8 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
            ghcr.io/cassiocidrini/taskflow-migrate:sha-<commit>
   4. atestados assinados (Sigstore), presos ao digest: proveniência SLSA das duas imagens e o SBOM (CycloneDX) da API
   5. job deploy-pr (2.6b): token de 1 h de um GitHub App → troca os dois digests em k8s/overlays/local → abre um PR
-     (o merge dele não dispara este workflow: paths-ignore k8s/overlays/**, senão seria um loop)
+     (o merge dele não dispara este workflow: paths-ignore k8s/overlays/**, senão seria um loop;
+      nem um commit só de documentação: paths-ignore docs/** e **/*.md)
 ```
 
 | Decisão | Por quê |
@@ -428,6 +429,7 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
 | **Proveniência e SBOM atestados** | Qualquer pessoa confere: esta imagem saiu deste commit, por este workflow, e contém isto. Fecha a "imagem não assinada" do A08 (Módulo 06). O SBOM vem do Trivy, que já estava no pipeline |
 | **O deploy por PR de um GitHub App** (2.6b, ADR-0018) | Um PR aberto pelo `GITHUB_TOKEN` não dispara workflows, e os checks obrigatórios nunca rodariam. O App gera um token de 1 hora, só deste repositório, só com `contents` e `pull-requests`; a chave privada fica num *secret*, o Client ID numa *variable*. O `GITHUB_TOKEN` do job continua só leitura |
 | **`paths-ignore: k8s/overlays/**`** | O merge do PR de deploy é um push na `main`; sem o filtro, publicaria uma imagem nova (digest sempre novo), que abriria outro PR, num loop |
+| **`paths-ignore: docs/**` e `**/*.md`** | Documentação não entra na imagem (o `.dockerignore` é allowlist): publicar daria a mesma imagem com outro digest, e um PR de deploy que não muda nada. Um commit misto (código + docs) publica: o filtro só pula quando **todos** os arquivos casam |
 | **Publicações em fila** (`cancel-in-progress: false`) | Um push cancelado no meio deixaria a `main` apontando para uma imagem e a `sha-` para outra |
 
 **Validado antes do merge, num registry local** (`registry:2` no lugar do GHCR): os mesmos comandos do workflow
@@ -583,8 +585,8 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 
 ## 🚧 Limitações e próximos passos
 
-- **Um PR de deploy por merge na `main`:** toda publicação gera um digest novo (build não reproduzível), inclusive a de
-  um commit só de documentação. O ambiente é local: produção seria promovida à mão, copiando o digest (Módulo 02).
+- **Um PR de deploy por merge que muda código:** toda publicação gera um digest novo (build não reproduzível).
+  Commits só de documentação não publicam (`paths-ignore`). O ambiente é local: produção seria promovida à mão, copiando o digest (Módulo 02).
 - **Scripts de instalação sem política:** o npm 11.19 roda os scripts de `postinstall` de qualquer dependência (só
   avisa). Um `allowScripts` no `package.json` com `strict-allow-scripts` faria de um script novo um erro de build
   (o vetor de worms como o Shai-Hulud, de 2025).

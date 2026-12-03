@@ -82,13 +82,15 @@ que abriria outro PR de deploy, para sempre.
 - **Houver mais de um cluster** (staging, produção): ApplicationSets para gerar uma Application por cluster, e a
   promoção do digest entre overlays por PR.
 - **Os Secrets precisarem estar no fluxo:** External Secrets Operator lendo de um cofre.
-- **O volume de PRs de deploy incomodar** (um por merge na `main`): agrupar, ou deixar o ambiente local seguir a imagem
+- **O volume de PRs de deploy incomodar** (um por merge que muda código; documentação não publica): agrupar, ou deixar o ambiente local seguir a imagem
   mais nova com o Image Updater, mantendo o PR só para produção.
 
 ## Evidência
 
 - `taskflow` `Synced`/`Healthy` na revisão da `origin/main`; `selfHeal` (escala desfeita, NetworkPolicy recriada em
   4 s); `prune` do Job antigo, no log do controller. [Módulo 02](../modules/02-kubernetes.md), "Resultados", 2.6b.
+- O primeiro deploy automático (PR #87, aberto pelo App): do merge ao cluster em ~3 min, quase todo de polling, com
+  os hooks antes da API e nenhuma publicação nova depois do merge (sem loop). [Módulo 02](../modules/02-kubernetes.md), "O deploy vira um PR".
 - A plataforma adotada sem duplicar nada (o `envoy-gateway` com os mesmos nomes, pelo `releaseName: eg`), com a sonda
   na entrada em `200` durante a sincronização.
 - `k8s-sync-order.spec.ts` e `set-image-digest.spec.ts`, com mutações (a API antes da migração, o Job sem

@@ -2,9 +2,9 @@
 
 > **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 03/12/2026
 >
-> **Status:** 🚧 etapa **2.6b de 2.6** (GitOps com o Argo CD: o cluster seguindo a `main`, a ordem por ondas e a
-> migração como hook, a plataforma no Git como *app of apps*, e o PR de deploy aberto por um GitHub App). Falta só
-> registrar o primeiro deploy automático, que acontece depois do merge desta etapa.
+> **Status:** ✅ concluído (2.1 a 2.6b). O fim do caminho medido: um merge de código vira imagem publicada, PR de
+> deploy aberto por um GitHub App, merge, e o Argo CD aplicando (migração antes da API) em **~3 min**, sem nenhum
+> `kubectl apply` digitado (o primeiro deploy automático, PR #87).
 >
 > **Onde vive no código:** [`k8s/kind-config.yaml`](../../k8s/kind-config.yaml) (o cluster) ·
 > [`k8s/base/`](../../k8s/base/api.yaml) (API e Service) · [`postgres.yaml`](../../k8s/base/postgres.yaml) ·
@@ -695,6 +695,21 @@ Ao fim do `publish-image.yml`, o job `deploy-pr` troca os dois digests no `overl
 - **Sem loop do próprio CD:** o `publish-image.yml` ignora pushes que só mudam `k8s/overlays/**`. Sem isso, o merge do
   PR de deploy publicaria uma imagem nova (digest sempre novo: o build não é bit a bit reproduzível), que abriria outro
   PR, para sempre.
+- **Sem PR de deploy para documentação:** o mesmo filtro ignora `docs/**` e `*.md`. Nada disso entra na imagem; a
+  publicação geraria um digest novo para o mesmo código, e um PR de deploy que não muda nada.
+
+**O primeiro deploy automático** (o código do PR #86, publicado e levado ao cluster pelo PR #87):
+
+```text
+07:20:18  merge do PR #87 (aberto por app/taskflow-deploy-cassio, 9 checks verdes)
+07:22:28  o Argo CD encontra o commit fdc6213 no polling e começa a sincronizar          +2 min 10 s
+07:22:37  onda 0: os hooks kafka-topics e taskflow-migrate (25 s)                         +2 min 19 s
+07:23:07  sincronização Succeeded; rolling update da API e dos 3 workers                  +2 min 49 s
+07:23:21  último pod novo da API, com a imagem @sha256:4ef30441…                          ~3 min
+```
+
+O atraso é quase todo o **polling** do Argo CD (~3 min, com variação). Em produção, um webhook do GitHub avisa o Argo
+CD no push e tira essa espera; aqui o GitHub não alcança o cluster do kind.
 
 ---
 
@@ -1074,6 +1089,21 @@ kubectl -n taskflow delete networkpolicy kafka
 kubectl -n argocd patch application taskflow --type merge -p '{"spec":{"source":{"targetRevision":"<branch>"}}}'
 ```
 
+### 22. Conferir que um deploy chegou (2.6b)
+
+O `Synced` compara o cluster com a revisão que o Argo CD **já viu**; logo depois de um merge, ele ainda pode ser a
+anterior. Quem diz se o deploy chegou é a revisão e o digest:
+
+```bash
+git log origin/main -1 --format='%h %s'                                         # o commit esperado
+kubectl -n argocd get application taskflow -o jsonpath='{.status.sync.revision}{"\n"}'   # o mesmo commit?
+kubectl -n taskflow get deploy taskflow-api -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'  # o digest do overlay?
+kubectl -n taskflow get jobs taskflow-migrate -o custom-columns=NAME:.metadata.name,CREATED:.metadata.creationTimestamp,OK:.status.succeeded
+
+# Sem esperar o polling (~3 min): pede ao Argo CD que consulte o Git agora (o botão REFRESH da interface)
+kubectl -n argocd patch application taskflow --type merge -p '{"metadata":{"annotations":{"argocd.argoproj.io/refresh":"normal"}}}'
+```
+
 O cloud-provider-kind (passo 15) roda **na sua máquina**, fora do cluster: depois de reiniciar a máquina, suba de novo,
 senão a entrada responde `000` (o Service continua com o `EXTERNAL-IP` anotado, mas ninguém atende nele).
 
@@ -1126,7 +1156,8 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | 38 | **(2.6b)** A adoção do metrics-server falhou no meio: `spec.selector … field is immutable` | O chart usa `app.kubernetes.io/*` no seletor; o `components.yaml`, `k8s-app`. O Service novo já tinha sido aplicado e ficou sem pods: métricas fora, HPA parado, `taskflow` `Degraded` | Deployment antigo apagado e recriado pelo Argo CD. A revisão de adoção precisa olhar campos imutáveis, não só nomes |
 | 39 | **(2.6b)** Depois de reiniciar a máquina, a entrada respondia `000`, com o `EXTERNAL-IP` ainda no Service | O cloud-provider-kind é um processo na máquina, não no cluster; o reboot o derrubou, e o status do Service guarda o último valor | Subir de novo o cloud-provider-kind. Numa nuvem, o balanceador é gerenciado e sempre de pé |
 | 40 | **(2.6b)** A primeira versão do PR de deploy seria um loop infinito | O merge do PR de deploy é um push na `main`, que publicaria uma imagem nova (digest sempre novo), que abriria outro PR | `paths-ignore: k8s/overlays/**` no `publish-image.yml`, antes do primeiro run |
-| 41 | **(2.6b)** A variável `DEPLOY_APP_CLIENT_ID` foi gravada com o texto do exemplo (`Iv23…`) | O comando de exemplo trazia o valor encurtado, e foi colado como estava | Gravada de novo com o Client ID do App; o `gh variable list` mostra o valor (variável não é segredo) |
+| 41 | **(2.6b)** A variável `DEPLOY_APP_CLIENT_ID` foi gravada com o texto do exemplo (`Iv23…`), e depois com o **App ID** (um número) | O comando de exemplo trazia o valor encurtado, e foi colado como estava; o App ID e o Client ID ficam lado a lado na página do App | Funciona: o GitHub aceita os dois como emissor do JWT do App, e o PR #87 saiu assim. A action recomenda o Client ID (`Iv23li…`, em *General* do App): trocar é um `gh variable set` (variável não é segredo: o `gh variable list` mostra o valor) |
+| 42 | **(2.6b)** Logo depois do merge do PR de deploy, a Application estava `Synced`/`Healthy`, e o cluster ainda rodava a imagem antiga | `Synced` compara com a revisão que o Argo CD **já viu**; o polling (~3 min) ainda não tinha encontrado o commit novo | Conferir `status.sync.revision` e o digest do Deployment, não o `Synced` (como reproduzir, passo 22). Dois minutos depois, o polling sincronizou sozinho |
 
 ---
 
@@ -1227,6 +1258,8 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | Ondas e hooks (testados pela branch) | `taskflow-migrate` (3 s, `No pending migrations`) e `kafka-topics` (10 s) como hooks; o Job `taskflow-migrate-074de6f` podado |
 | Plataforma (*app of apps*) | 4 filhas adotadas com sincronização manual e sonda na entrada (`200` durante o sync do Envoy Gateway); o metrics-server falhou no seletor e foi recriado; depois, todas automáticas, atualizadas pela raiz a partir do commit |
 | Ao fim | 6 Applications `Synced`/`Healthy` |
+| O primeiro run do `deploy-pr` | 12 s; o PR #87 aberto por `app/taskflow-deploy-cassio`, com os 9 checks rodando (o token do App dispara workflows) e verdes. Depois do merge, **nenhuma** publicação nova: sem loop |
+| O primeiro deploy automático | Merge às 07:20:18 → Argo CD na revisão `fdc6213` às 07:22:28 → hooks às 07:22:37 → `Succeeded` às 07:23:07 → últimos pods novos às 07:23:21: **~3 min**, a imagem `@sha256:4ef30441…` na API e nos workers, sem `kubectl apply` |
 | Testes | `k8s-sync-order.spec.ts` (5) e `set-image-digest.spec.ts` (4). **Mutações:** a API antes da migração, o Job sem `BeforeHookCreation`, o namespace na onda 0 e a troca de digest por prefixo (que trocaria também a migração): todas reprovando. `actionlint` limpo no `publish-image.yml` |
 
 ---
@@ -1259,8 +1292,12 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   `kubectl apply -f k8s/argocd/` das raízes. Daí em diante, tudo vem do Git.
 - **O balanceador do kind vive fora do cluster:** o cloud-provider-kind é um processo na máquina; um reboot derruba a
   entrada até alguém subi-lo de novo.
-- **Um PR de deploy por merge na `main`** (inclusive de documentação): o build não é reproduzível, e toda publicação
-  gera um digest novo.
+- **Um PR de deploy por merge que muda código:** o build não é reproduzível, e toda publicação gera um digest novo
+  (documentação já não publica). Agrupar, ou o Image Updater no ambiente local, é o caminho se o volume incomodar.
+- **Sem webhook:** o Argo CD descobre um commit novo por polling (~3 min, medido no primeiro deploy). Com um webhook
+  do GitHub, seriam segundos; aqui o GitHub não alcança o cluster do kind.
+- **Jobs criados à mão ficam:** o `prune` só apaga o que o Argo CD aplicou; o Job de migração da 2.2 e as cargas do
+  k6 continuam no cluster até alguém apagá-los.
 - **Postgres sem backup, sem réplica e como root:** um pod, um disco local, `RECLAIM POLICY: Delete`, e a imagem
   oficial rodando com o usuário padrão. Em produção, um banco gerenciado (ou um operador como o CloudNativePG).
   Por isso o namespace fica em `enforce: baseline`, com o `restricted` só avisando: endurecer o Postgres (uid 999,
@@ -1329,7 +1366,8 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - [x] Argo CD seguindo a `main`, com `selfHeal` e `prune` provados (2.6b)
 - [x] A ordem por ondas e a migração como hook, testadas (2.6b)
 - [x] A plataforma como *app of apps*, em projeto próprio, com a adoção revisada (2.6b)
-- [x] O PR de deploy por um GitHub App, sem loop do CD (2.6b; o primeiro run é registrado depois do merge)
+- [x] O PR de deploy por um GitHub App, sem loop do CD (2.6b)
+- [x] O primeiro deploy automático: do merge ao cluster em ~3 min, com a migração antes da API, sem `kubectl` (2.6b)
 
 ### Perguntas de entrevista (2.1)
 
@@ -1442,6 +1480,15 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 - **"Você adotou componentes já instalados num GitOps. O que pode dar errado?"** Nomes diferentes (duplicação: resolvida
   com o mesmo release name) e campos imutáveis diferentes (o seletor do metrics-server: a sincronização falhou no meio e
   derrubou as métricas). Revisar o diff com sincronização manual antes de ligar o automático.
+- **"Polling ou webhook no GitOps?"** Polling funciona sempre (o controller puxa do Git), mas atrasa: aqui, ~3 min do
+  merge ao início da sincronização. O webhook avisa no push e tira a espera, mas exige que o GitHub alcance o Argo CD
+  (um endpoint exposto e autenticado). Na prática, os dois: o webhook para a velocidade, o polling para quando o
+  webhook falhar.
+- **"Como você sabe que o deploy chegou?"** Não pelo `Synced`: ele compara com a revisão que o controller já viu, e
+  logo depois do merge pode ser a anterior. Pela revisão sincronizada (o commit da `main`), pelo digest no Deployment e
+  pelos pods novos (com o hook de migração rodado antes).
+- **"O que o `prune` do Argo CD apaga?"** Só o que ele aplicou e saiu do Git (rastreado por um rótulo). O que foi criado
+  à mão (Secrets, Jobs de teste) ele não conhece e não toca, de propósito: o GitOps não apaga o que não é dele.
 
 ---
 
