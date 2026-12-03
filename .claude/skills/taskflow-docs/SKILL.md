@@ -32,7 +32,7 @@ genérica `senior-code-docs` — se ela estiver disponível, os princípios gera
    namespace em `enforce: baseline`; no cluster, Kafka de um nó, push desligado (sem SQS) e workers sem probes nem
    observabilidade (backlog e lag invisíveis lá dentro, ADR-0014); sem TLS na borda, sem regra de saída (Egress) e rate
    limit por réplica (o limite real é o configurado × réplicas, e cresce com o HPA) (Módulo 02 em construção);
-   `tar` e `cross-spawn` vulneráveis aceitos com prazo até 02/01/2027 (ADR-0016), e openssl/busybox atualizados à mão
+   `tar` vulnerável aceito com prazo até 02/01/2027 (ADR-0016), e openssl/busybox atualizados à mão
    no `Dockerfile` até a base do Node trazê-los. Ao corrigir uma, tire-a daqui no MESMO PR.
 
 ## Swagger — como está montado

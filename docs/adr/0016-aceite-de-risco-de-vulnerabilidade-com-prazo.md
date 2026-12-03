@@ -91,3 +91,19 @@ O portão do npm passa a ser um script próprio (`npm run security:audit`), sem 
   CRITICAL (Alpine e npm); hadolint limpo; smoke da imagem 7/7.
 - `vulnerability-exceptions.spec.ts`: 11 testes. **Mutações:** exceção por pacote (ignorando o ID), vencimento um dia
   antes, sem teto de prazo e um CVE a menos no `.trivyignore.yaml`, todas reprovando.
+
+## Correção (03/12/2026, no mesmo dia)
+
+**A exceção do `cross-spawn` não deveria ter existido.** A tabela do Contexto diz que a correção era "só no
+`cross-spawn` 8.0"; está errado. O `cross-spawn` **7.1.0** (28/11) e o **7.1.2** (29/11) corrigem o
+`GHSA-ghv9-86vm-4v8m`, dentro da faixa `^7.0.6` que o `foreground-child` aceita. A conclusão veio de consultar só a
+versão mais recente (`npm view cross-spawn version`, que respondeu 8.0.0), sem listar as versões da faixa compatível.
+
+Quem pegou o erro foi o processo: o Dependabot abriu o PR #81 (7.0.6 → 7.1.2); com ele mergeado, o portão avisou
+`Exceções que o npm audit não acusa mais (remova-as): GHSA-ghv9-86vm-4v8m`, e a exceção saiu do JSON e do
+`.trivyignore.yaml`. A decisão deste ADR vale como está; só a exceção do `tar` continua (ali a conferência foi feita
+versão a versão: o 7.5.24 corrigiu 1 dos 20 avisos, e o resto só tem correção no 8.x).
+
+**A regra que fica:** antes de concluir que a correção só existe num *major*, listar **todas** as versões da faixa
+compatível (`npm view <pacote> versions`, e a data de cada uma em `npm view <pacote> time`). A exceção é o último
+recurso, depois de esgotar a correção dentro da faixa.
