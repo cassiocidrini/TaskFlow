@@ -3,6 +3,9 @@
 # juntos. Vencido o `expired_at`, o Trivy volta a reprovar sozinho. O `statement` entre aspas: o texto tem `: `, que
 # sem aspas o YAML lê como início de outro mapa (o Trivy recusa o arquivo inteiro)
 vulnerabilities:
+  - id: CVE-2026-140229
+    statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
+    expired_at: 2027-01-02
   - id: CVE-2026-140230
     statement: "tar (@confluentinc/kafka-javascript > @mapbox/node-pre-gyp > tar@7.5.24), aceito até 2027-01-02: ver security/vulnerability-exceptions.json"
     expired_at: 2027-01-02

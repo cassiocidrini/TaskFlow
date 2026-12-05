@@ -107,3 +107,26 @@ versão a versão: o 7.5.24 corrigiu 1 dos 20 avisos, e o resto só tem correç�
 **A regra que fica:** antes de concluir que a correção só existe num *major*, listar **todas** as versões da faixa
 compatível (`npm view <pacote> versions`, e a data de cada uma em `npm view <pacote> time`). A exceção é o último
 recurso, depois de esgotar a correção dentro da faixa.
+
+## Revisão (05/12/2026): um aviso novo no `tar`
+
+O CI do PR da Etapa E.4 (só documentação) reprovou no portão: o **GHSA-9239-v992-p74f** (CVE-2026-140229, HIGH),
+publicado às 00:16 UTC do mesmo dia. É um DoS por memória: a guarda `maxDecompressionRatio` do `tar` mede a
+descompressão **depois** de o zlib ter alocado a saída, e um arquivo de ~64 KB derruba quem o extrai. O portão fez o
+que este ADR pede: a exceção cobre só os IDs listados, e um aviso novo no mesmo pacote reprova até nova análise.
+
+A análise, com a regra da correção acima (a faixa compatível inteira, não só a versão mais nova):
+
+- Correção só no `tar` **8.0.0**; toda a linha 7 está na faixa vulnerável (`< 8.0.0`).
+- O `@confluentinc/kafka-javascript` saiu na **1.11.1**, ainda com `tar: ^7.5.16`; o `@mapbox/node-pre-gyp` segue na
+  2.0.3, com `tar: ^7.4.0`. Nenhuma correção compatível.
+- O alcance não mudou: o `tar` só roda no `npm install`, extraindo o binário do librdkafka baixado por HTTPS do release
+  da Confluent. A aplicação nunca abre um `.tar`.
+
+**Decisão:** o aviso entra na exceção existente (o JSON e o `.trivyignore.yaml`), com `reviewed` em 05/12 e o **mesmo
+prazo** (02/01/2027). Um aviso novo não estende o prazo: a data é quando a dependência inteira é reavaliada.
+
+**De carona:** o log do CI parecia mostrar 8 avisos sem exceção, e era 1. O portão escrevia as aceitas no stdout e as
+bloqueadas no stderr, e o GitHub Actions intercala os dois fluxos: o cabeçalho "SEM exceção" caiu no meio da lista das
+aceitas. Agora o relatório inteiro sai num fluxo só, na ordem; quem reprova é o código de saída. Num incidente, um log
+que exagera o problema leva a decisões erradas (aqui, quase a de que a exceção inteira estava quebrada).
