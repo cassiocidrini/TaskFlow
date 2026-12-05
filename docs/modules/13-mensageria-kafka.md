@@ -1,6 +1,6 @@
 # Módulo 13 — Mensageria e streaming de eventos com Kafka
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 24/11/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Status:** ✅ concluído (13.1 a 13.8). O mapa das etapas está em "Roteiro do módulo", logo abaixo; o porquê de cada
 > decisão, em sete [ADRs](../adr/README.md).
@@ -1711,8 +1711,10 @@ LISTEN/NOTIFY"). Sem o span `create`, esse tempo não apareceria em lugar nenhum
   achei o span do consumer".
 - **Traces longos quando a fila atrasa:** com o relay parado por uma hora, o `create` aparece uma hora depois do
   `POST`, no mesmo trace. É verdade (foi o que aconteceu), mas alguns backends cortam traces por janela de tempo.
-- **Sem health check do worker:** o relay não tem HTTP. Num orquestrador, o sinal seria o `up` da métrica ou um probe
-  de exec; entra junto com a decisão sobre Kubernetes.
+- **Sem health check do worker:** o relay não tem HTTP. **Decidido no Kubernetes** ([Módulo 02](02-kubernetes.md), 2.4,
+  [ADR-0014](../adr/0014-workers-sem-probes.md)): os workers rodam **sem probes**, porque a saúde de um worker é o
+  resultado (o backlog da outbox e o lag dos consumers), e não o processo responder. A lacuna que fica é a do ADR:
+  sem observabilidade dentro do cluster, esse resultado ainda não é visto lá.
 - **Limpeza sem índice em `published_at`:** o DELETE varre as linhas publicadas (no máximo 72 h de eventos). Com
   volume alto, um índice ou particionamento da tabela por data.
 - **As projeções internas continuam no `EventBus` em memória**, depois do commit. Se o processo cair entre o commit e

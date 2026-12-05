@@ -1,9 +1,11 @@
 # Módulo 12 — Design Patterns
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 18/10/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Onde vive no código:** [`src/modules/tasks/`](../../src/modules/tasks/) (Strategy, Repository, Adapter,
-> Template Method, Factory Method, Observer) · decorators do NestJS em todo o `src/`
+> Template Method, Factory Method, Observer) · as outras portas: [`src/outbox-relay/`](../../src/outbox-relay/),
+> [`src/modules/feature-flags/`](../../src/modules/feature-flags/) e o consumer de notificações · decorators do NestJS
+> em todo o `src/`
 
 ---
 
@@ -37,11 +39,11 @@ Padrões arquiteturais como **Repository** vêm de outras fontes (Martin Fowler,
 | Padrão | Família | Status | Onde |
 |---|---|:-:|---|
 | **Repository** | Arquitetural | ✅ | [`TaskRepository`](../../src/modules/tasks/domain/task.repository.ts) → [`EventSourcedTaskRepository`](../../src/modules/tasks/infrastructure/event-sourced-task.repository.ts) |
-| **Adapter** | Estrutural | ✅ | O `EventSourcedTaskRepository` adapta o Event Store à porta que o domínio espera |
+| **Adapter** (porta + adaptador) | Estrutural | ✅ | O `EventSourcedTaskRepository` adapta o Event Store à porta que o domínio espera. O mesmo desenho apareceu depois em três portas: [`MessagePublisher`](../../src/outbox-relay/message-publisher.ts) → Kafka (o relay, Módulo 13.3), [`FeatureFlags`](../../src/modules/feature-flags/feature-flags.ts) → Postgres (Módulo 14.6) e [`PushQueue`](../../src/modules/notifications/consumer/push-queue.ts) → SQS (Módulo 13.7) |
 | **Template Method** | Comportamental | ✅ | [`TaskCommandRunner`](../../src/modules/tasks/commands/task-command.runner.ts) (forma funcional) |
-| **Observer** | Comportamental | ✅ | `EventBus` do `@nestjs/cqrs` → projeções (`@EventsHandler`) |
+| **Observer** | Comportamental | ✅ | Dentro do processo: `EventBus` do `@nestjs/cqrs` → projeções (`@EventsHandler`). Entre processos, a mesma ideia distribuída: o tópico do Kafka com dois *consumer groups* (`notifications` e `reports`, Módulo 13) |
 | **Command** | Comportamental | ✅ | Commands do CQRS (`AssignTaskCommand`…) despachados pelo `CommandBus` |
-| **Factory Method** | Criacional | ✅ | `TaskAggregate.fromHistory()`, `toBusEvent()`, `useFactory` dos módulos Nest |
+| **Factory Method** | Criacional | ✅ | `TaskAggregate.fromHistory()`, `toBusEvent()`, `useFactory` dos módulos Nest (ex.: a `PushQueue`, que vira `SqsPushQueue` ou `DisabledPushQueue` conforme a configuração: uma *Null Object* quando não há fila) |
 | **Strategy** | Comportamental | 🟡 | [`task-priority.strategy.ts`](../../src/modules/tasks/strategies/task-priority.strategy.ts): interface certa, composição parcial |
 | **Decorator** | Estrutural | 🟡 | Decorators do TypeScript/NestJS: parentes do GoF, mas não o mesmo padrão |
 | **Singleton** | Criacional | ✅ (implícito) | Providers do NestJS são singletons por padrão |
@@ -113,8 +115,8 @@ do runner é independente do teste de cada handler.
 
 ## 3. Observer
 
-**Problema:** quando uma tarefa muda, várias coisas precisam reagir (hoje, o Read Model; amanhã, talvez
-notificações e integrações) sem que o comando conheça cada uma delas.
+**Problema:** quando uma tarefa muda, várias coisas precisam reagir (o Read Model, as notificações, os números do
+projeto) sem que o comando conheça cada uma delas.
 
 **Solução:** o comando **publica** um evento; quem se interessa se **inscreve**.
 
@@ -126,7 +128,12 @@ export class TaskCompletedProjection implements IEventHandler<TaskCompletedEvent
 ```
 
 Adicionar uma reação nova é criar um handler novo, **sem tocar no comando**: o princípio aberto/fechado na prática.
-Na AWS, o equivalente é SNS/EventBridge com assinantes (Módulo 05).
+
+O mesmo padrão aparece **entre processos** no [Módulo 13](13-mensageria-kafka.md): o evento sai pela outbox para um
+tópico do Kafka, e cada *consumer group* (`notifications`, `reports`) é um assinante que o publicador não conhece. A
+diferença que pesa numa entrevista: dentro do processo, a entrega é imediata e some se o processo cair; entre
+processos, o tópico guarda o evento, e cada assinante lê no seu ritmo e pode reler (replay). Na AWS, o equivalente é
+SNS/EventBridge com assinantes (Módulo 05).
 
 ---
 
