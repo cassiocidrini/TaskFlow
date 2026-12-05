@@ -123,9 +123,27 @@ jobs:
             exit 1
           fi
           # O FORMATO de um token (prefixo + sequência longa), e não o prefixo sozinho: uma revisão que comenta esta
-          # trava cita "sk-ant-" e "ghs_" e não pode ser bloqueada por isso
-          if printf '%s' "$REVIEW" | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|gh[opsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'; then
+          # trava cita "sk-ant-" e "ghs_" e não pode ser bloqueada por isso. Cobre: token da Anthropic (o da
+          # assinatura), tokens do GitHub (o GITHUB_TOKEN é ghs_), JWT (tokens do runner) e o cabeçalho de uma chave
+          # privada PEM. NÃO cobre texto codificado (base64) ou quebrado em pedaços: é a última barreira, não a única.
+          # O teste ai-review-workflow.spec.ts EXECUTA este script com um `gh` falso
+          if printf '%s' "$REVIEW" | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|gh[opsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
             echo "::error::A revisão tem texto com formato de credencial; NÃO publicada"
             exit 1
           fi
           printf '%s\n' "$REVIEW" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
+
+      # A revisão não saiu (a action falhou, a cota acabou, os turnos estouraram, ou a trava disparou): um aviso com
+      # texto FIXO, nosso, para que "espere o comentário antes do squash" (CONTRIBUTING) sempre termine num comentário.
+      # O check fica vermelho, mas não bloqueia o merge: ele não está no Ruleset (consultivo)
+      - name: Avisar que a revisão falhou
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s\n\n%s\n' \
+            "A revisão por IA **não foi publicada** neste PR (falha da action, cota esgotada ou trava de credencial). Veja o run: $RUN_URL" \
+            "_Aviso automático do workflow (ADR-0019). A revisão é consultiva e não bloqueia o merge._" \
+            | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -

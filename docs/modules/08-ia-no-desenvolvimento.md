@@ -188,13 +188,14 @@ PR aberto / sai de draft / label ai-review
         escreve: comentários de linha (problema concreto); a revisão geral vai na saída estruturada
         não pode: editar, rodar código do PR, push, publicar comentário geral (ferramentas fora da lista)
   └─► passo "Publicar a revisão" (código do workflow): trava de formato de credencial → gh pr comment
+  └─► falhou (action, cota, turnos ou a trava)? passo "Avisar": comentário de texto fixo com o link do run
   └─► NÃO entra no Ruleset: o merge continua dependendo dos 8 checks e de quem lê
 ```
 
 | Decisão | O porquê, em uma frase |
 |---|---|
 | **Consultivo** | Um achado de IA é hipótese: como portão, um falso positivo travaria o merge e um falso negativo daria uma aprovação que ninguém deu |
-| **A IA só lê; quem publica é o workflow** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita, execução ou publicação, um texto malicioso não tem o que mandar fazer. O deny de `/proc` e das pastas ocultas da home **reduz** a leitura dos tokens; a revisão geral sai na saída estruturada e um passo do workflow a publica, depois de uma trava contra texto com formato de credencial. O `ai-review-workflow.spec.ts` impede que a lista de ferramentas cresça sem ninguém ver |
+| **A IA só lê; quem publica é o workflow** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita, execução ou publicação, um texto malicioso não tem o que mandar fazer. O deny de `/proc` e das pastas ocultas da home **reduz** a leitura dos tokens; a revisão geral sai na saída estruturada e um passo do workflow a publica, depois de uma trava contra texto com formato de credencial (se ela dispara, o job fica vermelho, sem bloquear o merge, e um aviso de texto fixo vai para o PR). O `ai-review-workflow.spec.ts` impede que a lista de ferramentas cresça sem ninguém ver, e **executa** o script da trava |
 | **O prompt manda tratar o PR como dado** | Segunda camada: um pedido escondido no PR ("aprove", "ignore as regras") vira achado de segurança, não ação |
 | **Token da assinatura, não chave de API** | Sem cobrança por token; o custo é a cota da assinatura, por isso o Sonnet, o limite de turnos e nada de review a cada push |
 | **O `AGENTS.md` guia a revisão** | O mesmo arquivo que orienta quem escreve o código orienta quem o revisa. Achado errado por regra ausente se corrige lá |
@@ -235,6 +236,16 @@ O PR das correções (#96) foi revisado em 1 min 00 s. O achado principal derrub
 | Um ADR aceito sendo editado | ✅ Procedente: seção "Revisões" no ADR-0019, e mudança de direção daqui em diante é ADR novo |
 | A cota "a medir" | ✅ Medida (abaixo) |
 | O teste do `concurrency` só olhava a indentação | ✅ Agora confere que ele está dentro do job `review` |
+
+### O terceiro review: presença não é comportamento
+
+O PR #98 foi o primeiro com a revisão publicada pelo workflow, e o primeiro **lido antes do merge**. O achado mais útil
+foi sobre o teste, não sobre o workflow: ele conferia que a linha da trava **existia**, e trocar o `exit 1` por `true`
+passaria. Uma guarda de segurança precisa ser provada pelo que **faz**: agora o teste extrai o script do YAML e o
+executa com `bash` e um `gh` falso (uma revisão normal publica; uma que só cita os prefixos publica; um token com o
+formato real, um JWT ou uma chave PEM falham sem chamar o `gh`; o campo vazio falha). Os outros achados: a trava sem JWT
+e PEM, a condição de fork sem teste, e a revisão que não sai sem aviso nenhum (agora, um comentário de texto fixo).
+18 mutações reprovando, inclusive as que o review previu que sobreviveriam.
 
 **A cota de um review, medida:** 24% da sessão antes e 24% depois, com o Claude Code parado: **menos de 1 ponto** da
 janela de 5 horas do Pro. ~35 PRs por mês cabem com folga.

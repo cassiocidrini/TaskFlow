@@ -40,7 +40,8 @@ obrigatórios.**
 | **Pula drafts e bots** | PRs do Dependabot e do App de deploy têm diff mecânico (versão, digest): revisá-los gastaria cota sem achado possível. Os do Dependabot nem recebem os secrets |
 | **A IA só LÊ** (`Read`, `Grep`, `Glob`, `gh pr diff/view`, mais o comentário de linha), **com a leitura fora do repositório negada** (`/proc`, `/sys`, `/etc`, as pastas ocultas da home) | Contra *prompt injection*: mesmo que um texto no PR convença o modelo, ele não tem como editar arquivos, rodar código do PR ou fazer push. O deny **reduz** a leitura dos tokens (o ambiente do processo) e das credenciais; para `Grep` e `Glob`, a documentação do Claude Code diz que vale em *best-effort*. O `ai-review-workflow.spec.ts` trava a lista: ampliar as ferramentas reprova o CI |
 | **Quem publica a revisão geral é o workflow, não a IA** | O modelo devolve a revisão na saída estruturada (`--json-schema`), e um passo do workflow a publica com `gh pr comment`. Com essa ferramenta na mão do modelo, `--body-file /proc/self/environ` publicaria os tokens sem passar pelo `Read` (achado do 2º review). Filtrar o argumento não resolve: regra de Bash que restringe argumento "não é uma fronteira de segurança" (documentação de permissões do Claude Code). A ferramenta saiu |
-| **Trava de credencial antes de publicar** | Última barreira, determinística: texto com o **formato** de um token (`sk-ant-…`, `gh[opsu]_…`, `github_pat_…`, com a sequência longa) não é publicado, e o job falha. O prefixo sozinho não trava: uma revisão que comenta esta regra o cita |
+| **Trava de credencial antes de publicar** | Última barreira, determinística: texto com o **formato** de um token (`sk-ant-…`, `gh[opsu]_…`, `github_pat_…` e JWT, com a sequência longa, ou o cabeçalho de uma chave privada PEM) não é publicado, e o job falha. O prefixo sozinho não trava: uma revisão que comenta esta regra o cita. Não pega texto codificado (base64) nem quebrado em pedaços: é a última barreira, não a única. O teste **executa** o script com um `gh` falso |
+| **A revisão que não sai vira aviso** (`if: failure()`) | Falha da action, cota esgotada, turnos estourados ou a trava: o workflow comenta um texto **fixo**, com o link do run. O ciclo do `CONTRIBUTING.md` ("espere o comentário antes do squash") sempre termina num comentário. O check fica vermelho, sem bloquear o merge |
 | **`GITHUB_TOKEN` do workflow** (`contents: read`, `pull-requests: write`) **em vez do GitHub App do Claude** | O token do job expira com ele e só pode ler o código e comentar. O App oficial pediria escrita no repositório inteiro |
 | **Nada do PR interpolado no `run`/`prompt`** | O prompt só usa `github.repository` e o número do PR. O título e a descrição, que o autor do PR controla, chegam ao modelo pelo `gh pr view`, como dado, nunca como parte do YAML (*script injection*) |
 | **Action e checkout fixados por SHA** | A mesma regra da cadeia de suprimentos (E.2); o Dependabot atualiza |
@@ -74,7 +75,7 @@ obrigatórios.**
 - **Risco residual de exfiltração:** o comentário de linha e a revisão geral ainda levam texto do modelo para fora.
   Para vazar, ele precisaria antes LER um segredo; o que o impede: o deny de leitura fora do repositório (em
   *best-effort* para `Grep` e `Glob`), o modo de permissão da action, nenhuma ferramenta que publique um arquivo, a
-  trava de formato de credencial antes da revisão geral, só quem tem escrita no repositório dispara o review (hoje,
+  trava de formato de credencial antes da revisão geral (que não pega texto codificado ou quebrado), só quem tem escrita no repositório dispara o review (hoje,
   só o mantenedor), e os PRs de bot e de fork ficam de fora. O comentário de linha não passa pela trava. Um caminho de
   credencial que o deny não cubra seria a brecha: novo caminho, nova linha no `--disallowedTools` (e no teste).
 - **O `CONTRIBUTING.md` lido vem do PR:** um PR que o altere muda parte do que o revisor considera. Impacto pequeno: as
@@ -114,10 +115,16 @@ obrigatórios.**
   seguinte, pela segunda vez.
 - **A cota de um review, medida:** a sessão da assinatura em **24% antes e 24% depois** (às 02:11 e às 02:15, com o
   Claude Code parado): **menos de 1 ponto** da janela de 5 horas do Pro (o painel arredonda para pontos inteiros).
-- `ai-review-workflow.spec.ts`, depois das correções: 8 testes e **11 mutações reprovando** (as 7 anteriores, mais o
-  `gh pr comment` de volta à IA, sem o `--json-schema`, sem a trava ou com ela depois da publicação, e a saída da IA
-  interpolada no script). Duas mutações sobreviveram na primeira rodada (uma mal feita, uma lacuna do teste: o
-  `${{ }}` dentro do script), e o teste foi corrigido.
+- **O terceiro review (PR #98), já publicado pelo passo do workflow** (`github-actions[bot]`), e lido antes do merge: 5
+  achados, todos procedentes ou parcialmente. O mais útil: o teste da trava conferia a **presença** da linha, não o
+  **comportamento** (trocar o `exit 1` por `true` passaria). Agora o teste **executa** o script. Também: a trava sem
+  JWT e PEM, a condição de fork sem teste, e a falha silenciosa quando a revisão não sai (o aviso).
+- `ai-review-workflow.spec.ts`: 18 testes (10 deles executando o script de publicação) e **18 mutações reprovando**:
+  a trava com `exit 1` → `true`, o campo vazio com `exit 1` → `true`, sem `github_pat_`, sem JWT, sem PEM, a trava só
+  pelo prefixo, outra expressão no `jq`, sem a condição de fork, o aviso sem `if: failure()`, o `gh pr comment` de
+  volta à IA, `Bash` amplo, sem o deny, sem o `--json-schema`, a saída da IA interpolada no script, `concurrency` no
+  workflow, `issues: write`, a action por tag e `synchronize`. Na primeira rodada da versão anterior, duas
+  sobreviveram (uma mutação mal feita, e uma lacuna do teste: o `${{ }}` dentro do script).
 
 ## Revisões
 
@@ -128,6 +135,6 @@ sendo posta de pé, e as revisões a completam sem mudar a direção (consultivo
 | PR | O que mudou |
 |---|---|
 | #96 | `concurrency` no job; deny de leitura fora do repositório; as regras do revisor vindas da base; sem `copilot-instructions.md`; o teste que trava as ferramentas |
-| o seguinte | A revisão geral publicada pelo workflow (o `gh pr comment` saiu das ferramentas do modelo); a trava de formato de credencial; "fecha" corrigido para "reduz"; a cota medida |
+| #98 | A revisão geral publicada pelo workflow (o `gh pr comment` saiu das ferramentas do modelo); a trava de formato de credencial (com JWT e PEM depois do 3º review) e o teste que a executa; o aviso quando a revisão não sai; forks fora; "fecha" corrigido para "reduz"; a cota medida |
 
 Mudança de direção daqui em diante (ex.: review obrigatório, chave de API) é um ADR novo.

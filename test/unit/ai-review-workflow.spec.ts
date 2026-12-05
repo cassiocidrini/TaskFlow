@@ -14,9 +14,13 @@
  * - sem `synchronize`: a cota da assinatura não é gasta revisando o mesmo PR a cada push.
  *
  * Lê o YAML como texto, por linha e com comparações fixas (sem regex: a lição do CodeQL nos testes do Módulo 02).
- * Quem confere a sintaxe do workflow é o `actionlint`.
+ * Quem confere a sintaxe do workflow é o `actionlint`. O script do passo de publicação é EXECUTADO (bash, jq e um `gh`
+ * falso que só registra a chamada): conferir que a linha da trava existe não prova que ela bloqueia (achado do 3º
+ * review: trocar o `exit 1` por `true` passava).
  */
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const WORKFLOW = readFileSync(join(__dirname, '..', '..', '.github', 'workflows', 'ai-review.yml'), 'utf8');
@@ -40,6 +44,19 @@ function block(key: string): string[] {
 /** As linhas de configuração de um passo (`- name: <nome>`), até o próximo passo. */
 function step(name: string): string[] {
   return childrenOf(lines.findIndex((line) => line.trim() === `- name: ${name}`));
+}
+
+/** O script (`run: |`) de um passo, como o runner o executa: as linhas cruas, sem a indentação do YAML. */
+function runScript(name: string): string {
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  const run = lines.findIndex((line, index) => index > start && line.trim() === 'run: |');
+  const body: string[] = [];
+  for (const line of lines.slice(run + 1)) {
+    if (line.trim() !== '' && line.length - line.trimStart().length <= lines[run].length - lines[run].trimStart().length) break;
+    body.push(line);
+  }
+  const indent = Math.min(...body.filter((line) => line.trim() !== '').map((line) => line.length - line.trimStart().length));
+  return body.map((line) => line.slice(indent)).join('\n');
 }
 
 function childrenOf(start: number): string[] {
@@ -124,5 +141,81 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
     // Título e descrição são do autor do PR: interpolados no YAML, virariam *script injection*
     expect(WORKFLOW).not.toContain('github.event.pull_request.title');
     expect(WORKFLOW).not.toContain('github.event.pull_request.body');
+  });
+
+  it('o job pula PRs de fork (sem os secrets, a revisão viria vazia)', () => {
+    expect(config).toContain('github.event.pull_request.head.repo.full_name == github.repository &&');
+  });
+
+  it('a revisão que não sai vira um aviso com texto fixo (o "espere o comentário" sempre termina)', () => {
+    const notice = step('Avisar que a revisão falhou');
+    expect(notice).toContain('if: failure()');
+    expect(notice.some((line) => line.includes('gh pr comment'))).toBe(true);
+    // Texto nosso: nada da saída da IA no aviso
+    expect(notice.some((line) => line.includes('structured_output'))).toBe(false);
+  });
+});
+
+/**
+ * O script de publicação EXECUTADO. Os "tokens" são montados em tempo de execução (nenhum literal no código, para não
+ * parecer credencial a um scanner); têm o formato, não o valor, de um token real.
+ */
+describe('passo "Publicar a revisão", executado', () => {
+  const script = runScript('Publicar a revisão');
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ai-review-'));
+    // Um `gh` falso: registra os argumentos e o corpo recebido pela entrada padrão, e não fala com o GitHub
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\nprintf "%s " "$@" > "$GH_LOG.args"\ncat > "$GH_LOG.body"\n');
+    chmodSync(join(dir, 'gh'), 0o755);
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const publish = (review: string | undefined) => {
+    const output = review === undefined ? '{}' : JSON.stringify({ review });
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${dir}:${process.env.PATH ?? ''}`,
+        OUTPUT: output,
+        PR: '1',
+        GITHUB_REPOSITORY: 'dono/repo',
+        GH_LOG: join(dir, 'gh'),
+      },
+    });
+    const posted = existsSync(join(dir, 'gh.body'));
+    return { status: result.status, posted, body: posted ? readFileSync(join(dir, 'gh.body'), 'utf8') : '' };
+  };
+
+  it('publica uma revisão normal, inteira, no PR certo', () => {
+    const result = publish('## Resumo\nNenhum achado.');
+    expect(result.status).toBe(0);
+    expect(result.body).toBe('## Resumo\nNenhum achado.\n');
+    expect(readFileSync(join(dir, 'gh.args'), 'utf8').trim()).toBe('pr comment 1 --repo dono/repo --body-file -');
+  });
+
+  it('publica a revisão que só CITA os prefixos (comentar a trava não é vazar)', () => {
+    const result = publish('A trava cobre sk-ant-, ghs_, github_pat_, eyJ e -----BEGIN ... PRIVATE KEY-----.');
+    expect(result.status).toBe(0);
+    expect(result.posted).toBe(true);
+  });
+
+  it.each([
+    ['token da Anthropic (o da assinatura)', () => `sk-${'ant'}-oat01-${'x'.repeat(40)}`],
+    ['GITHUB_TOKEN (ghs_)', () => `gh${'s'}_${'A1'.repeat(18)}`],
+    ['token pessoal do GitHub', () => `github${'_pat'}_${'B2'.repeat(20)}`],
+    ['JWT', () => `eyJ${'h'.repeat(12)}.eyJ${'p'.repeat(12)}.${'s'.repeat(12)}`],
+    ['chave privada PEM', () => `-----BEGIN ${'RSA PRIVATE'} KEY-----\n${'M'.repeat(64)}`],
+  ])('NÃO publica e falha: %s', (_, secret) => {
+    const result = publish(`Achado: o ambiente tem ${secret()} aqui.`);
+    expect(result.status).toBe(1);
+    expect(result.posted).toBe(false);
+  });
+
+  it('falha sem publicar quando a IA não devolve a revisão', () => {
+    expect(publish(undefined)).toMatchObject({ status: 1, posted: false });
+    expect(publish('')).toMatchObject({ status: 1, posted: false });
   });
 });
