@@ -217,6 +217,13 @@ da action antes de agir:
 miniatura: o review encontrou um bug que nenhum check pegaria, e também errou com confiança. Por isso ele comenta e
 não aprova.
 
+**E uma lição de processo:** o #94 foi mergeado (os 8 checks verdes) **antes** do push das correções, e a `main` ficou
+com o bug que o próprio review tinha apontado. As correções voltaram num PR novo (o mesmo commit, por `cherry-pick`).
+Um review consultivo não bloqueia nada: ele só vale se alguém o lê **antes** do merge. Por isso o ciclo do
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md) tem o passo "leia o comentário da revisão por IA" antes do squash.
+
+**A cota de um review:** _a medir no PR das correções, com o Claude Code parado (a janela de uso é a mesma)._
+
 **Perguntas de entrevista:**
 
 - **"Você usa IA para revisar código? Confia?"** Uso como primeiro leitor, não como aprovador: o review é consultivo,

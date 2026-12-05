@@ -98,4 +98,7 @@ obrigatórios.**
   `copilot-instructions.md` sem registro), **1 intencional** (sem `reopened`) e **1 falso positivo parcial** (o
   `AGENTS.md` "vindo do PR": a action o restaura da base; só o `CONTRIBUTING.md` vem do PR). A correção que ele
   sugeriu para a leitura (negar `/home/runner/**`) estava errada: bloquearia o próprio repositório. Os achados
-  procedentes foram corrigidos no mesmo PR; a cota consumida não foi medida (sem leitura antes do run).
+  procedentes foram corrigidos no PR **seguinte**: o #94 foi mergeado antes do push da correção (a lição está no
+  Módulo 08, Parte 6).
+- **A cota de um review:** medida no PR das correções, com o Claude Code parado (a sessão da assinatura é a mesma):
+  ver o Módulo 08, Parte 6.
