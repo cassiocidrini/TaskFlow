@@ -140,6 +140,7 @@ jobs:
   quality:
     name: Tipos, lint, unitários e build
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # todo job tem um (~5x o máximo medido); sem ele, um job travado espera 6 HORAS
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -163,6 +164,21 @@ jobs:
 | `npx tsc --noEmit` | O `ts-jest` só **transpila**: erros de tipo passam nos testes e só o `tsc` pega |
 | `npm run lint` | `oxlint --type-aware --deny-warnings`: regras que usam tipos, como `no-floating-promises` (Promise esquecida sem `await`) e `no-explicit-any`. Com `--deny-warnings`, um *warning* também falha o job: warning que não bloqueia vira ruído e se acumula |
 | `npm run openapi:check` | Faz o `nest build` (com o plugin do Swagger) e confere se o contrato gerado bate com `docs/api/openapi.json` (Módulo 14.3): mudar a API sem atualizar o snapshot falha aqui |
+| `timeout-minutes` (todo job, todo workflow) | O padrão do GitHub é **6 horas**: um job travado segura o PR (um check obrigatório que nunca termina) e ocupa o runner. O valor é ~5x o máximo medido em 15 runs, arredondado para cima, com piso de 5 min: a folga cobre cache frio e runner lento, e um travamento morre em minutos. O `workflow-timeouts.spec.ts` exige o campo em todo job: um job novo sem ele reprova o CI |
+
+**Os tempos medidos** (15 runs com sucesso de cada workflow, dez/2026) e o timeout de cada job:
+
+| Workflow | Job | Média | Máximo | Timeout |
+|---|---|---:|---:|---:|
+| `ci.yml` | Tipos, lint, unitários e build | 58 s | 75 s | 10 min |
+| | Integração · E2E · Streaming | 116 · 107 · 130 s | 143 · 132 · 149 s | 15 min |
+| | Imagem Docker | 139 s | 154 s | 15 min |
+| | Manifestos | 10 s | 16 s | 5 min |
+| `publish-image.yml` | Publicar imagem | 166 s | 188 s | 20 min (um timeout no meio deixaria a publicação pela metade) |
+| | PR de deploy | 10 s | 12 s | 5 min |
+| `api-contract.yml` | Contrato da API | 7 s | 16 s | 5 min |
+| `codeql.yml` | CodeQL | 61 s | 76 s | 15 min |
+| `ai-review.yml` | Revisão por IA | ~65 s | 77 s | 15 min |
 
 ### O workflow do contrato da API (Módulo 14.3)
 
@@ -573,13 +589,14 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 | 16 | O hadolint novo acusou DL3066 em `USER node` | Uid por nome não pode ser conferido como não-root (Kubernetes `runAsNonRoot`) | `USER 1000:1000` (E.2) |
 | 17 | O npm 11.19 avisou de 10 pacotes com scripts de instalação "fora do `allowScripts`", e o manual dizia "bloqueados por padrão" | O `npm help install-scripts` contradiz o `npm help config`: o padrão é **aviso**, e os scripts rodam (o binário do Kafka foi gerado no container) | Nada quebrou; a política de scripts (`allowScripts` + `strict-allow-scripts`) ficou como próximo passo |
 | 18 | O PR do Dependabot do Postgres 16 → 18 passou verde em todos os checks | Os testes sobem o Postgres do Testcontainers (16.15); nada conferia a versão do compose, só um comentário | `test-images.spec.ts` para Postgres, Kafka, Prometheus e o smoke; major de imagem no `ignore` do Dependabot |
+| 19 | O primeiro run do "Publicar imagem" publicou as imagens, mas os atestados falharam: `No credentials found for registry ghcr.io` | O `docker logout` estava no fim do passo de push; com `push-to-registry`, o `actions/attest` grava no GHCR usando a credencial do Docker. O teste local (registry sem login) não cobria isso | Logout num passo próprio, o último, com `if: always()` (a credencial nunca fica no runner, nem em falha) |
 | 20 | A `main` ficou vermelha sem nenhum PR mudar nada (dez/2026): o CI e o "Publicar imagem" do merge do #74 reprovaram no `npm audit` e no Trivy | Uma onda de avisos no `tar` (19, de 26/11 a 02/12) e um CRITICAL no `cross-spawn`, com correção só num *major* que os pais não aceitam; mais 3 CVEs do Alpine | Alpine corrigido; `tar` 7.5.24 (corrige 1 dos 20); o resto aceito com prazo e por ID, depois da análise de alcance (ADR-0016) |
 | 21 | A imagem base nova (`node:24.23.0`, 01/12) não trouxe as correções do Alpine | A imagem oficial foi gerada antes das versões corrigidas do openssl e do busybox entrarem no repositório do Alpine | `apk add --no-cache --upgrade` só dos 5 pacotes, nas versões corrigidas (fixadas, DL3018); sai quando uma base nova as trouxer |
 | 22 | O Trivy recusou o `.trivyignore.yaml` inteiro: `yaml: line 6: mapping values are not allowed` | O `statement` sem aspas tinha `: ` no meio do texto, e o YAML o leu como início de outro mapa | `statement` entre aspas. Pego rodando o portão local antes do PR |
 | 23 | A exceção do `cross-spawn` (CRITICAL) não precisava existir | A análise olhou só a versão mais recente (`npm view … version`: 8.0.0) e concluiu "correção só no *major*"; o 7.1.0, na faixa `^7`, já corrigia | O Dependabot abriu o 7.1.2 (PR #81); o portão avisou a exceção sobrando, e ela saiu. Regra: listar as versões da faixa compatível (`npm view … versions`) antes de excetuar (ADR-0016, "Correção") |
 | 24 | O painel do Dependabot com 39 alertas abertos, contra 0 nos portões | O painel conta tudo: devDependencies, *moderate* e *low*, e os avisos já aceitos com prazo. 17 (`undici` 6 e `tmp` 0.0.33, 4 HIGH) vinham do `@nestjs/mau`, o CLI de deploy da NestJS, instalado no setup inicial e nunca usado; a "correção" sugerida era voltar um *major* dele | **Removido** o `@nestjs/mau` (nenhuma outra versão mudou no lockfile); os 22 sem correção compatível **dispensados com motivo e o ADR** no próprio alerta: o `tar` (19, `tolerable_risk`), o `glob`/`minimatch` do detector GCP desligado (`not_used`) e o `glob` do Jest (dev). Painel cheio esconde o próximo alerta que importa |
 | 25 | O CI de um PR só de documentação (E.4) reprovou no `npm audit`, e o log listava 8 avisos do `tar` sem exceção | Um aviso novo (GHSA-9239-v992-p74f, publicado no mesmo dia, correção só no `tar` 8); e o log enganava: as aceitas iam para o stdout, as bloqueadas para o stderr, e o GitHub intercala os dois (o cabeçalho "SEM exceção" caiu no meio das aceitas). Era 1, não 8 | Nova análise (upstream conferido na faixa compatível, alcance igual) e o aviso na exceção, com o prazo mantido ([ADR-0016](../adr/0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md), revisão de 05/12); o relatório do portão num fluxo só |
-| 19 | O primeiro run do "Publicar imagem" publicou as imagens, mas os atestados falharam: `No credentials found for registry ghcr.io` | O `docker logout` estava no fim do passo de push; com `push-to-registry`, o `actions/attest` grava no GHCR usando a credencial do Docker. O teste local (registry sem login) não cobria isso | Logout num passo próprio, o último, com `if: always()` (a credencial nunca fica no runner, nem em falha) |
+| 26 | O E2E de um PR de deploy (#97) ficou mais de 14 min parado no `npm ci`, depois de `added 1047 packages … in 21s` | Algum processo filho do `npm ci` não encerrou (pontual: os outros 5 jobs do mesmo run, com o mesmo commit, terminaram em ~2 min). Sem `timeout-minutes`, o GitHub esperaria o padrão de **6 horas**, com o check obrigatório segurando o PR | Run cancelado à mão (o PR foi fechado: ia ser substituído pelo deploy seguinte). Depois, `timeout-minutes` em todo job de todo workflow (~5x o máximo medido) e o `workflow-timeouts.spec.ts` exigindo o campo. **Mutações:** um job sem o campo, o segundo job de um arquivo sem ele, 360 min, 2 min, um job novo sem timeout, e no próprio leitor do teste (achados da revisão por IA): sem a guarda do arquivo sem `jobs:` e sem cortar o comentário do fim da linha: todas reprovando |
 
 ---
 
@@ -635,6 +652,7 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 - [x] Jobs paralelos: qualidade, integração, E2E, streaming (Kafka real, Módulo 13.3) e imagem (Etapa E.1)
 - [x] Testes com PostgreSQL real no CI (Testcontainers)
 - [x] `permissions` mínimas e cancelamento de runs obsoletos
+- [x] `timeout-minutes` em todo job de todo workflow, a partir do tempo medido, exigido por teste
 - [x] Ruleset na `main`: PR obrigatório, 8 checks, sem bypass, sem force push (verificado pela API do GitHub)
 - [x] Badge do CI no README
 - [x] Contrato da API conferido no CI e mudanças incompatíveis bloqueadas sem label (Módulo 14.3)
