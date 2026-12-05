@@ -7,7 +7,9 @@
  * comentário do `ci.yml`; este teste garante que um job NOVO não nasça sem ele, o que nenhuma revisão pega sempre.
  *
  * Lê o YAML como texto, por linha (sem regex: a lição do CodeQL nos testes do Módulo 02): os jobs são as chaves com 2
- * espaços abaixo de `jobs:`, e o campo é uma chave com 4 espaços dentro do bloco do job.
+ * espaços abaixo de `jobs:`, e o campo é uma chave com 4 espaços dentro do bloco do job. Comentário no fim da linha
+ * (`timeout-minutes: 10 # ...`) e fim de linha CRLF são aceitos; um arquivo sem a linha `jobs:` reprova, em vez de ser
+ * lido inteiro como se fosse a lista de jobs.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,26 +19,37 @@ const files = readdirSync(WORKFLOWS).filter((file) => file.endsWith('.yml') || f
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
+/** A linha sem o comentário do fim (` # ...`) e sem os espaços (e o `\r` do CRLF) das pontas. */
+const content = (line: string) => {
+  const comment = line.indexOf(' #');
+  return (comment === -1 ? line : line.slice(0, comment)).trimEnd();
+};
+
 /** Cada job do workflow, com o valor do `timeout-minutes` (ou `undefined`, se não tiver). */
 function jobTimeouts(text: string): Map<string, number | undefined> {
   const lines = text.split('\n');
   const jobs = new Map<string, number | undefined>();
-  const start = lines.indexOf('jobs:');
+  const start = lines.findIndex((line) => content(line) === 'jobs:');
+  // Sem `jobs:`, o `slice(start + 1)` leria o arquivo inteiro: chaves de outros blocos virariam "jobs"
+  if (start === -1) throw new Error('workflow sem a linha `jobs:`');
   let current: string | undefined;
   for (const line of lines.slice(start + 1)) {
     if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
     if (indentOf(line) === 0) break;
-    if (indentOf(line) === 2 && line.trimEnd().endsWith(':')) {
-      current = line.trim().slice(0, -1);
+    const text = content(line).trim();
+    if (indentOf(line) === 2 && text.endsWith(':')) {
+      current = text.slice(0, -1);
       jobs.set(current, undefined);
-    } else if (current && indentOf(line) === 4 && line.trim().startsWith('timeout-minutes:')) {
-      jobs.set(current, Number(line.trim().slice('timeout-minutes:'.length)));
+    } else if (current && indentOf(line) === 4 && text.startsWith('timeout-minutes:')) {
+      jobs.set(current, Number(text.slice('timeout-minutes:'.length)));
     }
   }
   return jobs;
 }
 
 describe('timeout-minutes em todo job dos workflows', () => {
+  // Números fixos de propósito: a trava contra o teste passar VAZIO (um diretório errado, um parser que não acha nada).
+  // Juntar ou remover jobs obriga a mexer aqui, e isso é barato perto de um teste que não confere nada
   it('há workflows e jobs para conferir (o teste não passa vazio)', () => {
     expect(files.length).toBeGreaterThanOrEqual(5);
     const total = files.reduce((sum, file) => sum + jobTimeouts(readFileSync(join(WORKFLOWS, file), 'utf8')).size, 0);
@@ -53,5 +66,11 @@ describe('timeout-minutes em todo job dos workflows', () => {
       expect(timeout).toBeGreaterThanOrEqual(5);
       expect(timeout).toBeLessThanOrEqual(30);
     }
+  });
+
+  it('lê comentário no fim da linha e CRLF, e recusa um arquivo sem `jobs:`', () => {
+    const yaml = ['on: push', 'jobs: # os jobs', '  a:', '    timeout-minutes: 10 # ~5x o medido', '  b:', '    runs-on: x'];
+    expect([...jobTimeouts(yaml.join('\r\n'))]).toEqual([['a', 10], ['b', undefined]]);
+    expect(() => jobTimeouts('on: push\nsteps:\n  a:\n    timeout-minutes: 10\n')).toThrow('jobs:');
   });
 });
