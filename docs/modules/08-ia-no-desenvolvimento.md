@@ -293,6 +293,16 @@ desenho permite: o review é consultivo, e os 8 checks liberam o botão. A alter
 check) foi recusada: com a cota esgotada, o check falharia e travaria o merge, o que é pior para um projeto de uma
 pessoa só. A regra fica no ciclo do `CONTRIBUTING.md`: **esperar o comentário antes do squash.**
 
+**Pela terceira vez, e agora com um defeito real (PR #103):** o fechamento automático dos PRs de deploy antigos foi
+mergeado 2 minutos depois do comentário da revisão, sem ele ser lido. O comentário trazia um achado **médio** e
+procedente: o script prometia tolerar erro do `compare`, mas o `set -e` o derrubava (o deploy ficaria vermelho e a
+limpeza nunca seria retomada). A correção veio num PR seguinte, com o script do #103 reprovando os testes novos
+([Módulo 02](02-kubernetes.md), problema 44). É o melhor dado até aqui a favor da revisão (ela achou o que os testes
+não achavam, porque o `gh` falso nunca falhava) e contra a disciplina como única garantia: três merges antes da leitura
+(#94, #96 e #103). A decisão de manter consultivo continua (ADR-0019, que não se edita depois de aceito), e fica
+registrado aqui o gatilho para revê-la: **se um defeito apontado pela revisão chegar à `main` de novo, o "review
+publicado" vira um check obrigatório**, num ADR novo que substitui essa parte do 0019.
+
 **Perguntas de entrevista:**
 
 - **"Você usa IA para revisar código? Confia?"** Uso como primeiro leitor, não como aprovador: o review é consultivo,
