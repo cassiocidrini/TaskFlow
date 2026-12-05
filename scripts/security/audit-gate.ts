@@ -31,24 +31,28 @@ function main(): number {
 
   const today = new Date().toISOString().slice(0, 10);
   const result = evaluate(findingsFrom(JSON.parse(audit.stdout)), file, today);
+  // Tudo no MESMO fluxo (stdout), na ordem do relatório: o log do GitHub Actions intercala stdout e stderr, e com
+  // `console.error` no meio o cabeçalho "SEM exceção" caía no meio da lista das aceitas (05/12: 1 aviso bloqueado
+  // parecia 8). Quem decide se reprova é o código de saída, não o fluxo
+  const report: string[] = [];
   const line = (f: { package: string; advisory: string; severity: string; title: string }) =>
     `  ${f.severity.toUpperCase().padEnd(8)} ${f.package}  ${f.advisory}  ${f.title}`;
 
   if (result.accepted.length > 0) {
-    console.log(`Aceitas com prazo (${result.accepted.length}), ver security/vulnerability-exceptions.json:`);
-    console.log(result.accepted.map(line).join('\n'));
+    report.push(`Aceitas com prazo (${result.accepted.length}), ver security/vulnerability-exceptions.json:`, ...result.accepted.map(line));
   }
   if (result.stale.length > 0) {
-    console.warn(`Exceções que o npm audit não acusa mais (remova-as): ${result.stale.join(', ')}`);
+    report.push(`Exceções que o npm audit não acusa mais (remova-as): ${result.stale.join(', ')}`);
   }
   if (result.expired.length > 0) {
-    console.error(`Exceção VENCIDA: revise (o upstream corrigiu?) ou renove com nova análise:\n${result.expired.map(line).join('\n')}`);
+    report.push('Exceção VENCIDA: revise (o upstream corrigiu?) ou renove com nova análise:', ...result.expired.map(line));
   }
   if (result.blocked.length > 0) {
-    console.error(`Vulnerabilidade HIGH/CRITICAL de produção SEM exceção:\n${result.blocked.map(line).join('\n')}`);
+    report.push('Vulnerabilidade HIGH/CRITICAL de produção SEM exceção:', ...result.blocked.map(line));
   }
   const failed = result.blocked.length + result.expired.length > 0;
-  console.log(failed ? 'Portão do npm audit: REPROVADO' : 'Portão do npm audit: aprovado');
+  report.push(failed ? 'Portão do npm audit: REPROVADO' : 'Portão do npm audit: aprovado');
+  console.log(report.join('\n'));
   return failed ? 1 : 0;
 }
 
