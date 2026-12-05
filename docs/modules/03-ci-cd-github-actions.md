@@ -5,7 +5,8 @@
 > **Onde vive no código:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) ·
 > [`prisma.config.ts`](../../prisma.config.ts) · [`jest.config.ts`](../../jest.config.ts) · [`package.json`](../../package.json) (scripts) ·
 > [`Dockerfile`](../../Dockerfile) · [`.dockerignore`](../../.dockerignore) · [`scripts/docker/image-smoke.mjs`](../../scripts/docker/image-smoke.mjs) ·
-> [`.github/dependabot.yml`](../../.github/dependabot.yml) · [`.github/workflows/codeql.yml`](../../.github/workflows/codeql.yml)
+> [`.github/dependabot.yml`](../../.github/dependabot.yml) · [`.github/workflows/codeql.yml`](../../.github/workflows/codeql.yml) ·
+> [`CONTRIBUTING.md`](../../CONTRIBUTING.md) · [`.github/pull_request_template.md`](../../.github/pull_request_template.md)
 
 ---
 
@@ -18,7 +19,8 @@ Montar uma esteira de **Integração Contínua** que valida **todo** push e pull
 - a **imagem de produção** construída e executada em todo PR (Etapa E.1);
 - a **cadeia de suprimentos** vigiada em camadas: `npm audit`, Trivy, Dependabot, CodeQL e actions fixadas por SHA
   (Etapa E.2);
-- **merge bloqueado** se qualquer verificação falhar (Ruleset da `main`).
+- **merge bloqueado** se qualquer verificação falhar (Ruleset da `main`);
+- o **jeito de contribuir** escrito num lugar só: o `CONTRIBUTING.md` e o template de PR (Etapa E.4).
 
 **Por que importa:** CI é a primeira linha de defesa contra regressões. Ele também é o que torna seguro trabalhar
 em equipe: ninguém precisa "confiar" que o colega rodou os testes, porque o pipeline prova.
@@ -495,7 +497,7 @@ Ruleset "main" · enforcement: active · bypass: ninguém · alvo: ~DEFAULT_BRAN
 |---|---|
 | Push direto na `main` | ❌ Bloqueado (só via PR) |
 | PR com qualquer job vermelho | ❌ Merge bloqueado |
-| PR com os 7 checks verdes | ✅ Merge liberado |
+| PR com os 8 checks verdes | ✅ Merge liberado |
 
 > ⚠️ **Armadilha ao renomear jobs:** o check obrigatório é identificado pelo **nome** do job. Quando o job único
 > `Build & Test` virou três jobs, o check antigo **nunca mais reportaria**, e o PR ficaria travado em
@@ -515,9 +517,11 @@ Ruleset "main" · enforcement: active · bypass: ninguém · alvo: ~DEFAULT_BRAN
 
 ---
 
-## 🔁 O fluxo de trabalho na prática
+## 🔁 O fluxo de trabalho na prática (Etapa E.4)
 
-Todas as correções do projeto (PRs #1 a #6) seguiram o mesmo ciclo:
+O ciclo abaixo nasceu nas primeiras correções do projeto (PRs #1 a #6) e hoje está escrito, para quem chega, no
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md): o ambiente, qual suíte rodar para cada tipo de mudança, o ciclo do PR, o
+que não se negocia (segredo, exceção com prazo, documentação no mesmo PR, ADR, medição) e as receitas do `AGENTS.md`.
 
 ```text
 git switch -c feat/<assunto>      → uma branch por assunto
@@ -530,6 +534,19 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 
 > Depois de um *squash*, o `git branch -d` recusa apagar a branch: os commits dela têm hashes diferentes do commit
 > "esmagado" na `main`. Como o PR está *Merged*, o `-D` é seguro.
+
+**O template de PR** ([`.github/pull_request_template.md`](../../.github/pull_request_template.md)) preenche a descrição
+de todo PR novo com as mesmas seções: *Contexto* (o problema, com a evidência), *O que muda* (as decisões e o porquê,
+não a lista de arquivos), *Fora do escopo* (o que ficou de fora de propósito, e onde está registrado), *Como foi
+provado* (antes × depois e a mutação de cada teste novo) e um checklist de documentação e segurança.
+
+| Decisão | Por quê |
+|---|---|
+| **Um `CONTRIBUTING.md` curto, que aponta** | As regras do código já vivem no `AGENTS.md`, e o detalhe de cada tema, no seu módulo. Copiar para cá criaria duas versões que divergem; o guia diz **o que** fazer e linka **onde** está o porquê |
+| **"Como foi provado" no template** | Um PR que diz "testado" não prova nada; o número de antes e depois, e a mutação que faz o teste novo reprovar, provam. É o padrão que o projeto já seguia (o PR #3, com os 10 `append` simultâneos), agora pedido a todo PR |
+| **"Fora do escopo" no template** | Deixar algo de fora é decisão, não esquecimento, quando está escrito. Revisores (e entrevistadores) perguntam primeiro pelo que **não** foi feito |
+| **O título explicado no próprio template** | Com squash, o título do PR vira a mensagem do commit na `main`: é o que o `git log` vai mostrar para sempre |
+| **Checklist sem obrigação automática** | Uma caixa marcada não prova nada; os checks obrigatórios do Ruleset provam. O checklist é lembrete para quem escreve e roteiro para quem revisa |
 
 ---
 
@@ -617,13 +634,14 @@ git switch main; git pull; git fetch --prune; git branch -D feat/<assunto>
 - [x] Jobs paralelos: qualidade, integração, E2E, streaming (Kafka real, Módulo 13.3) e imagem (Etapa E.1)
 - [x] Testes com PostgreSQL real no CI (Testcontainers)
 - [x] `permissions` mínimas e cancelamento de runs obsoletos
-- [x] Ruleset na `main`: PR obrigatório, 7 checks, sem bypass, sem force push (verificado pela API do GitHub)
+- [x] Ruleset na `main`: PR obrigatório, 8 checks, sem bypass, sem force push (verificado pela API do GitHub)
 - [x] Badge do CI no README
 - [x] Contrato da API conferido no CI e mudanças incompatíveis bloqueadas sem label (Módulo 14.3)
 - [x] Imagem de produção em Node 24, não-root, com `HEALTHCHECK`, migração separada, e construída e executada no CI (Etapa E.1)
 - [x] CD, entrega: imagem testada publicada no GHCR por digest, com proveniência e SBOM atestados (Etapa E.3)
-- [ ] CD, deploy (Módulo 02)
+- [x] CD, deploy: PR de deploy aberto por um GitHub App e o Argo CD aplicando (Módulo 02, 2.6b)
 - [x] Cadeia de suprimentos: `npm audit` e Trivy como portões, Dependabot, CodeQL e actions por SHA (Etapa E.2)
+- [x] `CONTRIBUTING.md` e template de PR (Etapa E.4)
 
 ---
 
