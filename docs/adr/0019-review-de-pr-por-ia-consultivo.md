@@ -1,6 +1,6 @@
 # ADR-0019: Review de PR por IA, consultivo, com a cota da assinatura
 
-- **Status:** Aceito
+- **Status:** Aceito; **as ferramentas do modelo e a publicação, substituídas pelo [ADR-0020](0020-revisao-publicada-pelo-workflow.md)** (a decisão de fundo, o review consultivo com a cota da assinatura, continua valendo)
 - **Decisão:** 05/12/2026 (Etapa E.6) · **Registro:** 05/12/2026
 - **Relacionados:** [Módulo 08](../modules/08-ia-no-desenvolvimento.md) (IA no desenvolvimento) ·
   [Módulo 03](../modules/03-ci-cd-github-actions.md) (o pipeline e o Ruleset) ·

@@ -260,8 +260,9 @@ código, e o workflow [Contrato da API](.github/workflows/api-contract.yml) bloq
 a menos que o PR tenha a label `breaking-change`.
 
 Todo PR humano também recebe uma [revisão por IA](.github/workflows/ai-review.yml) (Etapa E.6,
-[ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md)): o Claude Code lê o diff com as regras do `AGENTS.md` e
-comenta no PR. É **consultiva**, fora dos checks obrigatórios: a IA erra com confiança, e quem decide o merge são os
+[ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md) e [ADR-0020](docs/adr/0020-revisao-publicada-pelo-workflow.md)): o
+Claude Code lê o diff com as regras do `AGENTS.md` e devolve a revisão, que o workflow publica no PR depois de uma
+trava contra credenciais (o modelo só lê). É **consultiva**, fora dos checks obrigatórios: a IA erra com confiança, e quem decide o merge são os
 checks e quem lê o comentário.
 
 ---

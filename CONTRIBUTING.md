@@ -35,6 +35,7 @@ Rode antes de abrir o PR o que a sua mudança toca. O CI roda tudo de novo, mas 
 | Rota ou DTO (o contrato da API) | `npm run openapi:generate`, e commite o `docs/api/openapi.json` | Nenhuma |
 | `Dockerfile` ou dependência de produção | `npm run docker:smoke` e `npm run security:audit` | Docker |
 | `k8s/` | `npm run k8s:validate` | Docker |
+| `.github/workflows/ai-review.yml` | `npm run test:unit` (o `ai-review-workflow.spec.ts` **executa** os scripts do workflow) | `bash` e `jq` (no Windows, Git Bash; sem eles, esses testes são pulados com aviso, e no CI são obrigatórios) |
 | Comentários e Swagger | os scripts da skill [`taskflow-docs`](.claude/skills/taskflow-docs/SKILL.md) | Nenhuma |
 
 **Teste que passa não prova nada sozinho.** Para cada guarda nova, quebre o código de propósito (uma *mutação*) e
@@ -48,7 +49,7 @@ git switch -c feat/<assunto>                 → uma branch por assunto, um PR p
 commits no padrão Conventional               → ver abaixo
 git push -u origin feat/<assunto>            → o PR abre com o template (.github/pull_request_template.md)
 CI verde nos 8 checks obrigatórios           → vermelho? corrige na mesma branch
-leia o comentário da revisão por IA          → consultivo: responda ou corrija; label ai-review revisa de novo
+espere e leia o comentário da revisão por IA → consultivo, mas ANTES do squash; corrija, e a label ai-review revisa de novo
 squash and merge                             → 1 PR = 1 commit na main (histórico linear)
 git switch main && git pull --ff-only && git branch -D feat/<assunto>
 ```
@@ -58,7 +59,7 @@ git switch main && git pull --ff-only && git branch -D feat/<assunto>
   `chore(deps): …`, `ci: …`, `test: …`. O título diz **o que muda para quem usa**, não o arquivo que foi editado.
 - **A `main` é protegida** por um Ruleset: só via PR, sem force push, os 8 checks verdes e a branch atualizada com a
   `main` (*strict*). A lista e o porquê estão no [Módulo 03](docs/modules/03-ci-cd-github-actions.md#-proteção-da-main-ruleset).
-- **A revisão por IA** ([ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md)) roda quando o PR é aberto ou sai
+- **A revisão por IA** ([ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md), [ADR-0020](docs/adr/0020-revisao-publicada-pelo-workflow.md)) roda quando o PR é aberto ou sai
   de draft, e de novo com a label `ai-review`. Ela não bloqueia o merge: cada achado é uma hipótese a conferir. Achado
   errado que vem de uma regra ausente ou desatualizada? A correção é no `AGENTS.md`, que guia a revisão.
 - **Depois de um squash**, o `git branch -d` recusa apagar a branch (os hashes mudaram); com o PR *Merged*, o `-D` é
