@@ -1,6 +1,6 @@
 # Módulo 02 — Orquestração com Kubernetes
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 03/12/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Status:** ✅ concluído (2.1 a 2.6b). O fim do caminho medido: um merge de código vira imagem publicada, PR de
 > deploy aberto por um GitHub App, merge, e o Argo CD aplicando (migração antes da API) em **~3 min**, sem nenhum
@@ -8,7 +8,7 @@
 >
 > **Onde vive no código:** [`k8s/kind-config.yaml`](../../k8s/kind-config.yaml) (o cluster) ·
 > [`k8s/base/`](../../k8s/base/api.yaml) (API e Service) · [`postgres.yaml`](../../k8s/base/postgres.yaml) ·
-> [`config.yaml`](../../k8s/base/config.yaml) · [`migrate-job.yaml`](../../k8s/base/migrate-job.yaml) ·
+> [`config/*.env`](../../k8s/base/config/api.env) (os ConfigMaps, gerados pelo Kustomize desde a 2.6a) · [`migrate-job.yaml`](../../k8s/base/migrate-job.yaml) ·
 > [`kafka.yaml`](../../k8s/base/kafka.yaml) · [`kafka-topics-job.yaml`](../../k8s/base/kafka-topics-job.yaml) ·
 > [`workers.yaml`](../../k8s/base/workers.yaml) (relay e consumers) · [`gateway.yaml`](../../k8s/base/gateway.yaml) ·
 > [`autoscaling.yaml`](../../k8s/base/autoscaling.yaml) (HPA e PDB) ·
@@ -715,9 +715,15 @@ CD no push e tira essa espera; aqui o GitHub não alcança o cluster do kind.
 
 ## 📋 Como reproduzir
 
-> **Desde a 2.6a**, o cluster é aplicado pelo Kustomize: `kubectl apply -k k8s/overlays/local` (e `kubectl diff -k`
-> antes). Os passos 1–19 abaixo mostram a construção etapa por etapa, com os arquivos aplicados um a um; para subir o
-> estado atual de uma vez, crie os Secrets (passo 6), instale a plataforma (passos 15 e 18) e use o passo 20.
+> **Os passos 1–19 são o registro da construção**, etapa por etapa, com os arquivos aplicados um a um, como eram na
+> época. Alguns arquivos mudaram depois: o `k8s/base/config.yaml` dos passos 6 a 11 virou `k8s/base/config/*.env`,
+> gerado pelo Kustomize (2.6a), e o Job de migração perdeu o commit no nome (hook do Argo CD, 2.6b). Esses comandos
+> não rodam mais como estão.
+>
+> **Para subir o estado atual:** o cluster (passo 2), os Secrets (passo 6), o cloud-provider-kind (passo 15, que roda
+> na sua máquina) e o Argo CD (passo 21), que aplica o resto a partir da `main`: a plataforma (Envoy Gateway,
+> metrics-server) e a aplicação. Sem o Argo CD, o passo 20 (`kubectl apply -k k8s/overlays/local`) sobe a aplicação,
+> com a plataforma instalada à mão (passos 15 e 18).
 
 ### 1. Ferramentas: versão fixa e checksum conferido
 

@@ -1,6 +1,6 @@
 # Módulo 05 — Event Sourcing, CQRS e Arquitetura de Software
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 09/11/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Onde vive no código:** [`src/modules/tasks/`](../../src/modules/tasks/) ·
 > [`src/events/event-store.service.ts`](../../src/events/event-store.service.ts) ·
@@ -296,10 +296,11 @@ descartáveis, os eventos não. (O replay do `tasks_read` ainda não existe: é 
 
 ## 2.8 Estendendo o domínio
 
-Adicionar um evento novo exige mexer em **7 lugares** (união de tipos, `schemaVersion` em
-`TASK_EVENT_SCHEMA_VERSIONS`, `apply` do agregado, `toBusEvent`, lista de tipos conhecidos do repositório,
-projeção e o contrato de integração em `task.integration-events.ts`, do [Módulo 13](13-mensageria-kafka.md)).
-Quatro deles o compilador cobra sozinho (`never` e os `Record` exaustivos); os outros exigem teste. A receita completa está no [`AGENTS.md`](../../AGENTS.md#adicionar-um-evento-novo-ao-ciclo-de-vida-da-tarefa-6-lugares).
+Adicionar um evento novo exige mexer em **6 arquivos**: os eventos (a união de tipos e a versão em
+`TASK_EVENT_SCHEMA_VERSIONS`), o `apply` do agregado, o `toBusEvent`, a lista de tipos conhecidos do repositório, a
+projeção e o contrato de integração em `task.integration-events.ts` (com a versão dele, do
+[Módulo 13](13-mensageria-kafka.md)). O compilador cobra a maior parte sozinho (os `switch` com `never` e os `Record`
+de versão exaustivos); a lista de tipos conhecidos e a projeção só falham em runtime, e exigem teste. A receita completa está no [`AGENTS.md`](../../AGENTS.md#adicionar-um-evento-novo-ao-ciclo-de-vida-da-tarefa-6-lugares).
 
 ---
 
