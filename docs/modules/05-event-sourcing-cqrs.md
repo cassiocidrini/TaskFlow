@@ -291,7 +291,8 @@ Uma tarefa criada **antes** de a prioridade chegar ao Read Model ficou assim:
 | `tasks_read.priority` (projeção antiga) | `MEDIUM` ❌ |
 
 Num CRUD, o valor original estaria perdido. Aqui, a projeção errada é **recuperável por replay**: as projeções são
-descartáveis, os eventos não.
+descartáveis, os eventos não. (O replay do `tasks_read` ainda não existe: é uma das ações em aberto do
+[postmortem do incidente](../postmortems/2026-10-18-prioridade-no-read-model.md), que conta a causa e a linha do tempo.)
 
 ## 2.8 Estendendo o domínio
 

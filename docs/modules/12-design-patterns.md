@@ -137,7 +137,8 @@ Cada intenção de mudança vira um **objeto** (`AssignTaskCommand`, `CompleteTa
 permite tratar comandos como dados: enfileirar, registrar, validar.
 
 Os construtores usam **objetos nomeados** (`target: { userId, projectId, taskId }`), e não vários `string`
-posicionais: um bug real deste projeto gravou a prioridade no lugar do título por causa de argumentos trocados.
+posicionais: um bug real deste projeto gravou a prioridade no lugar do título por causa de argumentos trocados
+([postmortem](../postmortems/2026-10-18-prioridade-no-read-model.md)).
 
 ---
 

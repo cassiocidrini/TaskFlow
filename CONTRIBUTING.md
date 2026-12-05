@@ -84,3 +84,10 @@ As mudanças recorrentes têm passo a passo no [`AGENTS.md`](AGENTS.md):
   (os lugares que o compilador cobra e os que só o teste cobra)
 - Adicionar um comando, uma rota (Swagger obrigatório, padrão em [`taskflow-docs`](.claude/skills/taskflow-docs/SKILL.md)),
   um tópico do Kafka (no compose **e** no Job do Kubernetes) e uma migração (expand/contract, [Módulo 14](docs/modules/14-api-para-web-e-apps.md))
+
+## 6. Quando algo dá errado
+
+Um incidente (dado errado, indisponibilidade, um portão que deixou passar o que devia pegar) vira um **postmortem sem
+culpados** em [`docs/postmortems/`](docs/postmortems/README.md), com o modelo lá: o que aconteceu, por que o sistema
+permitiu, como foi detectado e as ações, cada uma com o lugar onde foi feita. O objetivo é corrigir o sistema, não
+achar quem errou.

@@ -89,6 +89,8 @@ reconstruído dos próprios eventos:
 **Por que isso importa:** durante o desenvolvimento, um bug fez a projeção gravar `priority = MEDIUM` para uma
 tarefa cujo evento dizia `HIGH`. Num CRUD, o valor original estaria perdido. Aqui o histórico continuou
 respondendo `HIGH`, porque **os eventos são a fonte da verdade** e a projeção é descartável e reconstruível.
+A história completa (causa, linha do tempo, o que mudou para não repetir) está no
+[postmortem do incidente](docs/postmortems/2026-10-18-prioridade-no-read-model.md).
 
 ### Padrões de projeto aplicados
 
