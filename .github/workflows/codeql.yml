@@ -26,6 +26,7 @@ jobs:
   analyze:
     name: CodeQL (javascript-typescript)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # Publicar os achados na aba Security (code scanning); só este job tem a permissão
