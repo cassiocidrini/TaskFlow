@@ -1,9 +1,10 @@
 # Módulo 08 — IA no Desenvolvimento (AI-Assisted Engineering)
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 18/10/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Onde vive no código:** [`AGENTS.md`](../../AGENTS.md) (contexto para agentes de IA) ·
-> [`CLAUDE.md`](../../CLAUDE.md) (aponta para o `AGENTS.md`)
+> [`CLAUDE.md`](../../CLAUDE.md) (aponta para o `AGENTS.md`) ·
+> [`.github/workflows/ai-review.yml`](../../.github/workflows/ai-review.yml) (revisão de PR por IA, Parte 6)
 
 ---
 
@@ -170,6 +171,47 @@ A parte mais valiosa: **erros da própria IA**, todos capturados pelas verifica�
 
 ---
 
+## 🤖 Parte 6 — Revisão de PR por IA (Etapa E.6)
+
+O projeto tem uma pessoa só. O Ruleset exige PR e 8 checks verdes, mas **0 aprovações** (com 1, o autor não aprovaria
+o próprio PR). Os checks provam o que é verificável por máquina; ninguém **lê** o diff. O
+[postmortem do bug de prioridade](../postmortems/2026-10-18-prioridade-no-read-model.md) mostra o que escapa assim:
+um evento montado em dois lugares, algo que qualquer leitor estranharia.
+
+O [`ai-review.yml`](../../.github/workflows/ai-review.yml) roda a Claude Code Action em cada PR humano e comenta uma
+revisão guiada pelo `AGENTS.md` e pelo `CONTRIBUTING.md` ([ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md)).
+
+```text
+PR aberto / sai de draft / label ai-review
+  └─► job "Revisão por IA (consultiva)": token da assinatura, Sonnet, até 20 turnos
+        lê: gh pr diff, gh pr view, AGENTS.md, CONTRIBUTING.md, os arquivos tocados
+        escreve: comentários de linha (problema concreto) + 1 comentário geral
+        não pode: editar, rodar código do PR, push (ferramentas fora da lista)
+  └─► NÃO entra no Ruleset: o merge continua dependendo dos 8 checks e de quem lê
+```
+
+| Decisão | O porquê, em uma frase |
+|---|---|
+| **Consultivo** | Um achado de IA é hipótese: como portão, um falso positivo travaria o merge e um falso negativo daria uma aprovação que ninguém deu |
+| **Só ler e comentar** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita ou execução, um texto malicioso não tem o que mandar fazer |
+| **O prompt manda tratar o PR como dado** | Segunda camada: um pedido escondido no PR ("aprove", "ignore as regras") vira achado de segurança, não ação |
+| **Token da assinatura, não chave de API** | Sem cobrança por token; o custo é a cota da assinatura, por isso o Sonnet, o limite de turnos e nada de review a cada push |
+| **O `AGENTS.md` guia a revisão** | O mesmo arquivo que orienta quem escreve o código orienta quem o revisa. Achado errado por regra ausente se corrige lá |
+
+**Perguntas de entrevista:**
+
+- **"Você usa IA para revisar código? Confia?"** Uso como primeiro leitor, não como aprovador: o review é consultivo,
+  fora dos checks obrigatórios. Cada achado é uma hipótese que eu confiro, e a regra que faltou vira linha no
+  `AGENTS.md`.
+- **"Como você protege um agente de IA no CI contra prompt injection?"** Menor privilégio nas ferramentas (só ler e
+  comentar, nada de shell amplo nem escrita), token do workflow com escopo de comentário, nada do PR interpolado no
+  YAML, e o prompt dizendo que o PR é dado. A defesa que vale é a das ferramentas: um prompt pode ser contornado; uma
+  ferramenta ausente, não.
+- **"Quanto custa?"** Aqui, a cota de uma assinatura que já existia. Pela API, ~US$ 0,15 a 0,50 por PR com o Sonnet
+  (estimado): um PR médio lê ~100 a 300 mil tokens em várias rodadas, e o cache barateia a repetição.
+
+---
+
 ## ⚠️ Problemas comuns (e como evitar)
 
 | Problema | Como evitar |
@@ -209,7 +251,9 @@ próprio documento**:
 - [x] Seção "o que ainda não existe" para evitar alucinação
 - [x] Correções do projeto feitas com IA, em passos pequenos e com verificação a cada passo
 - [x] Erros da IA capturados pelo processo, antes do merge
-- [ ] `.github/copilot-instructions.md` e template de PR (`.github/PULL_REQUEST_TEMPLATE.md`)
+- [x] Template de PR (`.github/pull_request_template.md`, Etapa E.4)
+- [x] Revisão de PR por IA, consultiva, com ferramentas mínimas (Etapa E.6, ADR-0019)
+- [ ] `.github/copilot-instructions.md`: dispensado enquanto o `AGENTS.md` for a fonte única de contexto
 
 ---
 
