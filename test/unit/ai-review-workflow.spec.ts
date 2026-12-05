@@ -2,8 +2,11 @@
  * A revisão de PR por IA (`.github/workflows/ai-review.yml`, Etapa E.6, ADR-0019) e o seu limite de privilégio.
  *
  * Protege as regras que tornam seguro deixar um modelo ler conteúdo não confiável (o PR) com um token na mão:
- * - só ferramentas de LER e de COMENTAR: nenhum `Edit`/`Write` e nenhum `Bash` além de `gh pr diff/view/comment`. Um
- *   `Bash` amplo transformaria um *prompt injection* no PR em execução de código no runner;
+ * - só ferramentas de LER (mais o comentário de linha): nenhum `Edit`/`Write` e nenhum `Bash` além de `gh pr diff/view`.
+ *   Um `Bash` amplo transformaria um *prompt injection* no PR em execução de código no runner;
+ * - a IA não PUBLICA a revisão geral: ela a devolve na saída estruturada, e um passo do workflow publica, com uma trava
+ *   contra texto com formato de credencial. Com o `gh pr comment` na mão do modelo, `--body-file /proc/self/environ`
+ *   publicaria os tokens sem passar pelo `Read` (achado do 2º review);
  * - a leitura fora do repositório negada (o `/proc` tem os tokens no ambiente do processo);
  * - permissões mínimas: nada no topo, e no job só ler o código e comentar no PR;
  * - a action fixada por SHA (cadeia de suprimentos, E.2);
@@ -31,7 +34,15 @@ function flagValues(flag: string): string[] {
 
 /** O bloco de linhas de configuração indentado abaixo de `key:`, até a próxima chave do mesmo nível. */
 function block(key: string): string[] {
-  const start = lines.findIndex((line) => line.trimEnd() === `${key}:` || line.trimEnd().endsWith(` ${key}:`));
+  return childrenOf(lines.findIndex((line) => line.trimEnd() === `${key}:` || line.trimEnd().endsWith(` ${key}:`)));
+}
+
+/** As linhas de configuração de um passo (`- name: <nome>`), até o próximo passo. */
+function step(name: string): string[] {
+  return childrenOf(lines.findIndex((line) => line.trim() === `- name: ${name}`));
+}
+
+function childrenOf(start: number): string[] {
   if (start === -1) return [];
   const indent = lines[start].length - lines[start].trimStart().length;
   const result: string[] = [];
@@ -44,10 +55,9 @@ function block(key: string): string[] {
 }
 
 describe('revisão de PR por IA (ai-review.yml)', () => {
-  it('só ferramentas de ler e de comentar: nada de editar, escrever ou Bash amplo', () => {
+  it('só ferramentas de ler (e o comentário de linha): nada de editar, escrever, publicar ou Bash amplo', () => {
     expect(flagValues('--allowedTools').sort()).toEqual(
       [
-        'Bash(gh pr comment:*)',
         'Bash(gh pr diff:*)',
         'Bash(gh pr view:*)',
         'Glob',
@@ -81,11 +91,26 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
     expect(uses.some((line) => line.includes('anthropics/claude-code-action@'))).toBe(true);
   });
 
-  it('o concurrency fica no job (no workflow, uma label qualquer cancelaria o review em andamento)', () => {
-    const concurrency = lines.filter((line) => line.trimStart().startsWith('concurrency:'));
-    expect(concurrency).toHaveLength(1);
-    // Indentado: dentro de `jobs.review`, não na raiz do workflow
-    expect(concurrency[0].startsWith('concurrency:')).toBe(false);
+  it('o concurrency fica no job review (no workflow, uma label qualquer cancelaria o review em andamento)', () => {
+    expect(lines.filter((line) => line.trimStart().startsWith('concurrency:'))).toHaveLength(1);
+    expect(block('review')).toContain('concurrency:');
+  });
+
+  it('quem publica a revisão é o workflow, a partir da saída estruturada, com a trava de credencial', () => {
+    expect(config.some((line) => line.startsWith('--json-schema '))).toBe(true);
+    const publish = step('Publicar a revisão');
+    // O texto da IA chega por env (nunca `${{ }}` dentro do script)
+    expect(publish).toContain('OUTPUT: ${{ steps.review.outputs.structured_output }}');
+    expect(publish.some((line) => line.startsWith('if printf ') && line.includes('sk-ant-') && line.includes('gh[opsu]_'))).toBe(true);
+    expect(publish.some((line) => line.startsWith('printf ') && line.includes('gh pr comment'))).toBe(true);
+    // Nada de `${{ }}` DENTRO do script: o valor entraria no texto do shell antes de ele ler (aspa vira comando)
+    const script = publish.slice(publish.indexOf('run: |') + 1);
+    expect(script.length).toBeGreaterThan(0);
+    expect(script.some((line) => line.includes('${{'))).toBe(false);
+    // A trava vem ANTES da publicação
+    const guard = publish.findIndex((line) => line.startsWith('if printf '));
+    const comment = publish.findIndex((line) => line.includes('gh pr comment'));
+    expect(guard).toBeLessThan(comment);
   });
 
   it('não revisa a cada push (sem synchronize) e só a label ai-review pede outra rodada', () => {

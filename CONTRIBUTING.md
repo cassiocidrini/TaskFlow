@@ -48,7 +48,7 @@ git switch -c feat/<assunto>                 → uma branch por assunto, um PR p
 commits no padrão Conventional               → ver abaixo
 git push -u origin feat/<assunto>            → o PR abre com o template (.github/pull_request_template.md)
 CI verde nos 8 checks obrigatórios           → vermelho? corrige na mesma branch
-leia o comentário da revisão por IA          → consultivo: responda ou corrija; label ai-review revisa de novo
+espere e leia o comentário da revisão por IA → consultivo, mas ANTES do squash; corrija, e a label ai-review revisa de novo
 squash and merge                             → 1 PR = 1 commit na main (histórico linear)
 git switch main && git pull --ff-only && git branch -D feat/<assunto>
 ```

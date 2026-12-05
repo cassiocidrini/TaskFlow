@@ -24,8 +24,10 @@ jobs:
     # - bots (Dependabot, o App de deploy): o diff é mecânico, e não vale gastar cota com ele (os do Dependabot nem
     #   recebem os secrets)
     # - `labeled`: só a label `ai-review` dispara; outras labels (ex.: `breaking-change`) não
+    # - fork: sem os secrets, e a action o pula (o passo de publicar ficaria sem revisão)
     if: >-
       github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.type != 'Bot' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ai-review')
     # Um review por PR de cada vez; um pedido novo cancela o anterior, que comentaria sobre uma versão velha. No JOB, e
@@ -48,10 +50,11 @@ jobs:
           persist-credentials: false
 
       - uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        id: review
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # O token do próprio workflow (escopo do job, expira com ele) em vez do GitHub App do Claude, que pediria
-          # escrita no repositório inteiro. Os comentários saem como github-actions[bot]
+          # escrita no repositório inteiro. Os comentários de linha saem como github-actions[bot]
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # A classificação dos comentários de linha roda com uma chave de API, que não usamos: posta direto
           classify_inline_comments: 'false'
@@ -81,18 +84,48 @@ jobs:
             Como responder:
             - Use `gh pr diff` e `gh pr view` para ler o PR; abra os arquivos que precisar para entender o contexto.
             - Comentário de linha só para um problema concreto, com o porquê e a correção sugerida.
-            - Depois, UM comentário geral com `gh pr comment`, com as seções: Resumo (2 a 3 frases), Achados
+            - A revisão geral vai no campo `review` da sua resposta final (o workflow a publica como comentário;
+              você não tem ferramenta para publicar). Em markdown, com as seções: Resumo (2 a 3 frases), Achados
               (por gravidade: alta, média, baixa; cada um com arquivo:linha), Prova e Documentação. Sem elogios
               genéricos. Se não houver achado, diga isso em uma linha: é um resultado válido.
             - Termine com: "_Revisão consultiva por IA (ADR-0019): confira antes de agir; não substitui os checks._"
             - Não proponha mudanças fora do escopo do PR.
-          # Sonnet: bom em revisão de código e mais leve na cota que o Opus. Limite de turnos para um PR grande não
-          # consumir a janela de uso inteira. Só ferramentas de LER e de COMENTAR: sem editar, sem rodar código do PR.
-          # O deny fecha a leitura fora do repositório (`//` = caminho absoluto, `~` = home): ler e comentar ainda é um
-          # canal de saída, e o ambiente do processo (/proc/self/environ) tem os tokens; as pastas ocultas da home
-          # guardam credenciais. Deny vence allow. O repositório fica em ~/work/..., fora do `~/.*`
+          # Sonnet: bom em revisão de código e mais leve na cota que o Opus (um review: < 1 ponto da janela de 5 h do
+          # Pro, medido). Limite de turnos para um PR grande não consumir a janela inteira.
+          #
+          # Ferramentas: só LER, mais o comentário de linha. A IA NÃO publica a revisão geral: ela a devolve no
+          # `--json-schema` e o passo seguinte (código nosso) publica. Com o `gh pr comment` na mão do modelo, um
+          # prompt injection pedia `--body-file /proc/self/environ` e publicava os tokens sem passar pelo `Read` (achado
+          # do 2º review); regra de Bash que restringe argumento "não é fronteira de segurança" (documentação do
+          # Claude Code), então a ferramenta saiu em vez de ser filtrada.
+          # O deny REDUZ a leitura fora do repositório (`//` = caminho absoluto, `~` = home; vale para Grep e Glob em
+          # "best-effort"): /proc tem os tokens no ambiente do processo, a home oculta guarda credenciais. O repositório
+          # fica em ~/work/..., fora do `~/.*`
           claude_args: |
             --model claude-sonnet-5-5
             --max-turns 20
-            --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
+            --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Read(//proc/**),Read(//sys/**),Read(//etc/**),Read(~/.*/**)"
+            --json-schema '{"type":"object","properties":{"review":{"type":"string"}},"required":["review"]}'
+
+      # Quem publica é o workflow, não a IA. O texto chega por `env:` (nunca `${{ }}` dentro do script: uma aspa na
+      # revisão viraria comando). A trava é a última barreira, determinística: texto com formato de credencial não é
+      # publicado, e o job falha
+      - name: Publicar a revisão
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          OUTPUT: ${{ steps.review.outputs.structured_output }}
+        run: |
+          REVIEW=$(printf '%s' "$OUTPUT" | jq -r '.review // empty')
+          if [ -z "$REVIEW" ]; then
+            echo "::error::A IA não devolveu a revisão (campo review vazio)"
+            exit 1
+          fi
+          # O FORMATO de um token (prefixo + sequência longa), e não o prefixo sozinho: uma revisão que comenta esta
+          # trava cita "sk-ant-" e "ghs_" e não pode ser bloqueada por isso
+          if printf '%s' "$REVIEW" | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|gh[opsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'; then
+            echo "::error::A revisão tem texto com formato de credencial; NÃO publicada"
+            exit 1
+          fi
+          printf '%s\n' "$REVIEW" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -

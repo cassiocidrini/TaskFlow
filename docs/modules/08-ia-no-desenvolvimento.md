@@ -185,15 +185,16 @@ revisão guiada pelo `AGENTS.md` e pelo `CONTRIBUTING.md` ([ADR-0019](../adr/001
 PR aberto / sai de draft / label ai-review
   └─► job "Revisão por IA (consultiva)": token da assinatura, Sonnet, até 20 turnos
         lê: gh pr diff, gh pr view, AGENTS.md, CONTRIBUTING.md, os arquivos tocados
-        escreve: comentários de linha (problema concreto) + 1 comentário geral
-        não pode: editar, rodar código do PR, push (ferramentas fora da lista)
+        escreve: comentários de linha (problema concreto); a revisão geral vai na saída estruturada
+        não pode: editar, rodar código do PR, push, publicar comentário geral (ferramentas fora da lista)
+  └─► passo "Publicar a revisão" (código do workflow): trava de formato de credencial → gh pr comment
   └─► NÃO entra no Ruleset: o merge continua dependendo dos 8 checks e de quem lê
 ```
 
 | Decisão | O porquê, em uma frase |
 |---|---|
 | **Consultivo** | Um achado de IA é hipótese: como portão, um falso positivo travaria o merge e um falso negativo daria uma aprovação que ninguém deu |
-| **Só ler e comentar, sem ler fora do repositório** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita ou execução, um texto malicioso não tem o que mandar fazer. Ler e comentar ainda é um canal de saída (os tokens estão no ambiente do processo): o deny de `/proc` e das pastas ocultas da home o fecha, e o `ai-review-workflow.spec.ts` impede que a lista de ferramentas cresça sem ninguém ver |
+| **A IA só lê; quem publica é o workflow** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita, execução ou publicação, um texto malicioso não tem o que mandar fazer. O deny de `/proc` e das pastas ocultas da home **reduz** a leitura dos tokens; a revisão geral sai na saída estruturada e um passo do workflow a publica, depois de uma trava contra texto com formato de credencial. O `ai-review-workflow.spec.ts` impede que a lista de ferramentas cresça sem ninguém ver |
 | **O prompt manda tratar o PR como dado** | Segunda camada: um pedido escondido no PR ("aprove", "ignore as regras") vira achado de segurança, não ação |
 | **Token da assinatura, não chave de API** | Sem cobrança por token; o custo é a cota da assinatura, por isso o Sonnet, o limite de turnos e nada de review a cada push |
 | **O `AGENTS.md` guia a revisão** | O mesmo arquivo que orienta quem escreve o código orienta quem o revisa. Achado errado por regra ausente se corrige lá |
@@ -222,17 +223,37 @@ com o bug que o próprio review tinha apontado. As correções voltaram num PR n
 Um review consultivo não bloqueia nada: ele só vale se alguém o lê **antes** do merge. Por isso o ciclo do
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md) tem o passo "leia o comentário da revisão por IA" antes do squash.
 
-**A cota de um review:** _a medir no PR das correções, com o Claude Code parado (a janela de uso é a mesma)._
+### O segundo review: a ferramenta que vazaria
+
+O PR das correções (#96) foi revisado em 1 min 00 s. O achado principal derrubou uma premissa da primeira rodada:
+
+| Achado | Veredito |
+|---|---|
+| O `gh pr comment` aceita `--body-file`: `--body-file /proc/self/environ` publicaria os tokens sem passar pelo `Read`, e o deny não alcança | ✅ **Real.** A documentação de permissões do Claude Code é explícita: regra de Bash que restringe argumento "não é uma fronteira de segurança". A ferramenta saiu do modelo: ele devolve a revisão na saída estruturada, e o workflow publica, depois de uma trava de formato de credencial |
+| O deny de `Read` vale para `Grep` e `Glob`? | ✅ Em *best-effort*, segundo a documentação: risco residual no ADR |
+| "O deny fecha o caminho" | ✅ O mesmo exagero da 1ª rodada; agora "reduz" |
+| Um ADR aceito sendo editado | ✅ Procedente: seção "Revisões" no ADR-0019, e mudança de direção daqui em diante é ADR novo |
+| A cota "a medir" | ✅ Medida (abaixo) |
+| O teste do `concurrency` só olhava a indentação | ✅ Agora confere que ele está dentro do job `review` |
+
+**A cota de um review, medida:** 24% da sessão antes e 24% depois, com o Claude Code parado: **menos de 1 ponto** da
+janela de 5 horas do Pro. ~35 PRs por mês cabem com folga.
+
+**A lição, pela segunda vez:** o #96 também foi mergeado com os checks verdes, antes de o comentário ser lido. O
+desenho permite: o review é consultivo, e os 8 checks liberam o botão. A alternativa (tornar o "review rodou" um 9º
+check) foi recusada: com a cota esgotada, o check falharia e travaria o merge, o que é pior para um projeto de uma
+pessoa só. A regra fica no ciclo do `CONTRIBUTING.md`: **esperar o comentário antes do squash.**
 
 **Perguntas de entrevista:**
 
 - **"Você usa IA para revisar código? Confia?"** Uso como primeiro leitor, não como aprovador: o review é consultivo,
   fora dos checks obrigatórios. Cada achado é uma hipótese que eu confiro, e a regra que faltou vira linha no
   `AGENTS.md`.
-- **"Como você protege um agente de IA no CI contra prompt injection?"** Menor privilégio nas ferramentas (só ler e
-  comentar, nada de shell amplo nem escrita), token do workflow com escopo de comentário, nada do PR interpolado no
-  YAML, e o prompt dizendo que o PR é dado. A defesa que mais vale é a das ferramentas: um prompt pode ser contornado; uma
-  ferramenta ausente, não.
+- **"Como você protege um agente de IA no CI contra prompt injection?"** Menor privilégio nas ferramentas (o modelo
+  só lê; quem publica é o workflow, depois de uma trava contra credencial), token do workflow com escopo de
+  comentário, nada do PR interpolado no YAML, e o prompt dizendo que o PR é dado. A defesa que mais vale é a das
+  ferramentas: um prompt pode ser contornado; uma ferramenta ausente, não. E restringir argumento de comando não é
+  fronteira: o `gh pr comment --body-file` mostrou isso aqui, e a ferramenta saiu em vez de ser filtrada.
 - **"Quanto custa?"** Aqui, a cota de uma assinatura que já existia. Pela API, ~US$ 0,15 a 0,50 por PR com o Sonnet
   (estimado): um PR médio lê ~100 a 300 mil tokens em várias rodadas, e o cache barateia a repetição.
 
