@@ -24,7 +24,8 @@ funciona; os ADRs registram **por que** ela é assim e **quando** a decisão dei
 | [0016](0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md) | Aceite de risco de vulnerabilidade com prazo, por ID e com análise de alcance (`tar`, `cross-spawn`) | Aceito | 03 |
 | [0017](0017-kustomize-para-os-manifestos.md) | Kustomize, e não Helm, para os manifestos do TaskFlow (base + overlays por ambiente) | Aceito | 02 (2.6a) |
 | [0018](0018-gitops-com-argo-cd.md) | GitOps com o Argo CD (projetos separados, ondas e hooks, *app of apps*) e o deploy por PR de um GitHub App | Aceito | 02 (2.6b) |
-| [0019](0019-review-de-pr-por-ia-consultivo.md) | Review de PR por IA, consultivo (fora dos checks obrigatórios), com a cota da assinatura e só ferramentas de ler e comentar | Aceito | 08 · 03 (E.6) |
+| [0019](0019-review-de-pr-por-ia-consultivo.md) | Review de PR por IA, consultivo (fora dos checks obrigatórios), com a cota da assinatura e só ferramentas de ler e comentar | Aceito; ferramentas e publicação substituídas pelo 0020 | 08 · 03 (E.6) |
+| [0020](0020-revisao-publicada-pelo-workflow.md) | A revisão por IA publicada pelo workflow, e não pelo modelo: o modelo só lê, com trava de credencial e aviso de falha | Aceito | 08 · 03 (E.6) |
 
 ## Formato
 

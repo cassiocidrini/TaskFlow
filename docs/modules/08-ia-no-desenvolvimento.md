@@ -179,16 +179,17 @@ o próprio PR). Os checks provam o que é verificável por máquina; ninguém **
 um evento montado em dois lugares, algo que qualquer leitor estranharia.
 
 O [`ai-review.yml`](../../.github/workflows/ai-review.yml) roda a Claude Code Action em cada PR humano e comenta uma
-revisão guiada pelo `AGENTS.md` e pelo `CONTRIBUTING.md` ([ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md)).
+revisão guiada pelo `AGENTS.md` e pelo `CONTRIBUTING.md` ([ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md); o modelo só
+lê, e quem publica é o workflow: [ADR-0020](../adr/0020-revisao-publicada-pelo-workflow.md)).
 
 ```text
 PR aberto / sai de draft / label ai-review
   └─► job "Revisão por IA (consultiva)": token da assinatura, Sonnet, até 20 turnos
         lê: gh pr diff, gh pr view, AGENTS.md, CONTRIBUTING.md, os arquivos tocados
-        escreve: comentários de linha (problema concreto); a revisão geral vai na saída estruturada
-        não pode: editar, rodar código do PR, push, publicar comentário geral (ferramentas fora da lista)
+        devolve: a revisão na saída estruturada (--json-schema, campo review)
+        não pode: editar, rodar código do PR, push, comentar nada (ferramentas fora da lista)
   └─► passo "Publicar a revisão" (código do workflow): trava de formato de credencial → gh pr comment
-  └─► falhou (action, cota, turnos ou a trava)? passo "Avisar": comentário de texto fixo com o link do run
+  └─► qualquer passo falhou? passo "Avisar": comentário de texto fixo com o link do run
   └─► NÃO entra no Ruleset: o merge continua dependendo dos 8 checks e de quem lê
 ```
 
@@ -233,7 +234,7 @@ O PR das correções (#96) foi revisado em 1 min 00 s. O achado principal derrub
 | O `gh pr comment` aceita `--body-file`: `--body-file /proc/self/environ` publicaria os tokens sem passar pelo `Read`, e o deny não alcança | ✅ **Real.** A documentação de permissões do Claude Code é explícita: regra de Bash que restringe argumento "não é uma fronteira de segurança". A ferramenta saiu do modelo: ele devolve a revisão na saída estruturada, e o workflow publica, depois de uma trava de formato de credencial |
 | O deny de `Read` vale para `Grep` e `Glob`? | ✅ Em *best-effort*, segundo a documentação: risco residual no ADR |
 | "O deny fecha o caminho" | ✅ O mesmo exagero da 1ª rodada; agora "reduz" |
-| Um ADR aceito sendo editado | ✅ Procedente: seção "Revisões" no ADR-0019, e mudança de direção daqui em diante é ADR novo |
+| Um ADR aceito sendo editado | ✅ Procedente. A primeira resposta (uma seção "Revisões" no ADR-0019) foi contornar a regra; o 4º review a apontou de novo, e a decisão foi para o ADR-0020 |
 | A cota "a medir" | ✅ Medida (abaixo) |
 | O teste do `concurrency` só olhava a indentação | ✅ Agora confere que ele está dentro do job `review` |
 
@@ -245,7 +246,30 @@ passaria. Uma guarda de segurança precisa ser provada pelo que **faz**: agora o
 executa com `bash` e um `gh` falso (uma revisão normal publica; uma que só cita os prefixos publica; um token com o
 formato real, um JWT ou uma chave PEM falham sem chamar o `gh`; o campo vazio falha). Os outros achados: a trava sem JWT
 e PEM, a condição de fork sem teste, e a revisão que não sai sem aviso nenhum (agora, um comentário de texto fixo).
-18 mutações reprovando, inclusive as que o review previu que sobreviveriam.
+
+### O quarto review: o primeiro pela label, e a regra que eu contornei
+
+Disparado pela label `ai-review` (o primeiro uso desse gatilho), sobre a versão já corrigida, ele confirmou que o teste
+passou a provar comportamento e apontou o que restava:
+
+| Achado | Veredito |
+|---|---|
+| O ADR-0019, aceito, foi editado, e a decisão mudou de fato ("ler e comentar" → "o modelo só lê") | ✅ Procede, e pela segunda vez: a seção "Revisões" contornava a regra que vale para o projeto inteiro. O ADR-0019 voltou ao texto da `main` (só o status muda) e a decisão nova é o [ADR-0020](../adr/0020-revisao-publicada-pelo-workflow.md) |
+| O comentário de linha ainda leva texto do modelo ao PR, sem a trava | ✅ Procede. E o dado a favor: em 4 reviews, nenhum comentário de linha. A ferramenta saiu: o modelo só lê |
+| O teste não conferia o conteúdo do `--json-schema` | ✅ Agora confere o campo `review` e o `required` |
+| O aviso de falha cita só três causas, e também roda quando o checkout falha | ⚪ Menor: o texto ficou genérico ("o job falhou: veja o run") |
+| O número "18 testes" vai envelhecer | ❌ É uma medição datada de um PR, não uma afirmação permanente |
+
+**O placar dos 4 reviews:** 23 achados (7, 6, 5 e 5): 18 procedentes, 3 parciais ou intencionais, 2 que não procediam
+(e uma correção sugerida errada). O padrão que se repetiu: **o review pega as promessas que o texto faz além do que o código garante**
+("não tem como vazar", "o deny fecha", "11 mutações" sem prova). E a regra que eu mesmo escrevi, eu contornei: foi
+preciso o revisor apontá-la duas vezes.
+
+**As mutações** (`ai-review-workflow.spec.ts`, PR #98), 21, todas reprovando: o comentário de linha de volta; o
+`gh pr comment` de volta; `Bash` amplo; sem o deny; sem o `--json-schema`; o schema sem o `required` ou com outro nome
+de campo; a trava com `exit 1` → `true`; o campo vazio com `exit 1` → `true`; sem `github_pat_`, sem JWT ou sem PEM; a
+trava só pelo prefixo; outra expressão no `jq`; a saída da IA interpolada no script; sem a condição de fork; o aviso
+sem `if: failure()`; `concurrency` no workflow; `issues: write`; a action por tag; `synchronize`.
 
 **A cota de um review, medida:** 24% da sessão antes e 24% depois, com o Claude Code parado: **menos de 1 ponto** da
 janela de 5 horas do Pro. ~35 PRs por mês cabem com folga.
@@ -310,7 +334,7 @@ próprio documento**:
 - [x] Correções do projeto feitas com IA, em passos pequenos e com verificação a cada passo
 - [x] Erros da IA capturados pelo processo, antes do merge
 - [x] Template de PR (`.github/pull_request_template.md`, Etapa E.4)
-- [x] Revisão de PR por IA, consultiva, com ferramentas mínimas (Etapa E.6, ADR-0019)
+- [x] Revisão de PR por IA, consultiva, o modelo só lendo e o workflow publicando com trava de credencial (Etapa E.6, ADR-0019 e ADR-0020)
 - [ ] `.github/copilot-instructions.md`: dispensado enquanto o `AGENTS.md` for a fonte única de contexto
 
 ---

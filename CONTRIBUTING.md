@@ -58,7 +58,7 @@ git switch main && git pull --ff-only && git branch -D feat/<assunto>
   `chore(deps): …`, `ci: …`, `test: …`. O título diz **o que muda para quem usa**, não o arquivo que foi editado.
 - **A `main` é protegida** por um Ruleset: só via PR, sem force push, os 8 checks verdes e a branch atualizada com a
   `main` (*strict*). A lista e o porquê estão no [Módulo 03](docs/modules/03-ci-cd-github-actions.md#-proteção-da-main-ruleset).
-- **A revisão por IA** ([ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md)) roda quando o PR é aberto ou sai
+- **A revisão por IA** ([ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md), [ADR-0020](docs/adr/0020-revisao-publicada-pelo-workflow.md)) roda quando o PR é aberto ou sai
   de draft, e de novo com a label `ai-review`. Ela não bloqueia o merge: cada achado é uma hipótese a conferir. Achado
   errado que vem de uma regra ausente ou desatualizada? A correção é no `AGENTS.md`, que guia a revisão.
 - **Depois de um squash**, o `git branch -d` recusa apagar a branch (os hashes mudaram); com o PR *Merged*, o `-D` é

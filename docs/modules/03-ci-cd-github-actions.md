@@ -643,7 +643,7 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 - [x] CD, deploy: PR de deploy aberto por um GitHub App e o Argo CD aplicando (Módulo 02, 2.6b)
 - [x] Cadeia de suprimentos: `npm audit` e Trivy como portões, Dependabot, CodeQL e actions por SHA (Etapa E.2)
 - [x] `CONTRIBUTING.md` e template de PR (Etapa E.4)
-- [x] Revisão de PR por IA, consultiva e fora do Ruleset, com a cota da assinatura (Etapa E.6, [ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md))
+- [x] Revisão de PR por IA, consultiva e fora do Ruleset, com a cota da assinatura (Etapa E.6, [ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md) e [ADR-0020](../adr/0020-revisao-publicada-pelo-workflow.md))
 - [x] Postmortem sem culpados do bug de prioridade, com o modelo para os próximos ([`docs/postmortems/`](../postmortems/README.md), Etapa E.5)
 
 ---

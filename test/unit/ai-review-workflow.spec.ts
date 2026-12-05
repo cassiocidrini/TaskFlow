@@ -1,8 +1,8 @@
 /**
- * A revisão de PR por IA (`.github/workflows/ai-review.yml`, Etapa E.6, ADR-0019) e o seu limite de privilégio.
+ * A revisão de PR por IA (`.github/workflows/ai-review.yml`, Etapa E.6, ADR-0019 e ADR-0020) e o seu limite de privilégio.
  *
  * Protege as regras que tornam seguro deixar um modelo ler conteúdo não confiável (o PR) com um token na mão:
- * - só ferramentas de LER (mais o comentário de linha): nenhum `Edit`/`Write` e nenhum `Bash` além de `gh pr diff/view`.
+ * - o modelo só LÊ: nenhum `Edit`/`Write`, nenhum comentário e nenhum `Bash` além de `gh pr diff/view`.
  *   Um `Bash` amplo transformaria um *prompt injection* no PR em execução de código no runner;
  * - a IA não PUBLICA a revisão geral: ela a devolve na saída estruturada, e um passo do workflow publica, com uma trava
  *   contra texto com formato de credencial. Com o `gh pr comment` na mão do modelo, `--body-file /proc/self/environ`
@@ -72,7 +72,7 @@ function childrenOf(start: number): string[] {
 }
 
 describe('revisão de PR por IA (ai-review.yml)', () => {
-  it('só ferramentas de ler (e o comentário de linha): nada de editar, escrever, publicar ou Bash amplo', () => {
+  it('o modelo só lê (ADR-0020): nada de editar, escrever, publicar, comentar ou Bash amplo', () => {
     expect(flagValues('--allowedTools').sort()).toEqual(
       [
         'Bash(gh pr diff:*)',
@@ -80,7 +80,6 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
         'Glob',
         'Grep',
         'Read',
-        'mcp__github_inline_comment__create_inline_comment',
       ].sort(),
     );
   });
@@ -114,7 +113,11 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
   });
 
   it('quem publica a revisão é o workflow, a partir da saída estruturada, com a trava de credencial', () => {
-    expect(config.some((line) => line.startsWith('--json-schema '))).toBe(true);
+    // O schema exige o campo `review`: sem o `required`, ou com outro nome, a revisão sumiria em silêncio
+    const schema = config.find((line) => line.startsWith('--json-schema '));
+    expect(schema).toBeDefined();
+    expect(schema).toContain('"review":{"type":"string"}');
+    expect(schema).toContain('"required":["review"]');
     const publish = step('Publicar a revisão');
     // O texto da IA chega por env (nunca `${{ }}` dentro do script)
     expect(publish).toContain('OUTPUT: ${{ steps.review.outputs.structured_output }}');

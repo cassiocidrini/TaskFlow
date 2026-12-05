@@ -1,7 +1,7 @@
 name: Revisão por IA
 
-# Review de PR por IA (Etapa E.6, ADR-0019): o Claude Code lê o diff com as regras do AGENTS.md e do CONTRIBUTING.md
-# e comenta no PR. CONSULTIVO: não é check obrigatório do Ruleset. A IA erra com confiança (Módulo 08); quem decide o
+# Review de PR por IA (Etapa E.6, ADR-0019 e ADR-0020): o Claude Code lê o diff com as regras do AGENTS.md e do
+# CONTRIBUTING.md, e o workflow publica a revisão no PR. CONSULTIVO: não é check obrigatório do Ruleset. A IA erra com confiança (Módulo 08); quem decide o
 # merge são os 8 checks e a pessoa que lê o comentário.
 #
 # Credencial: um token da assinatura Claude Pro (`claude setup-token`), e não uma chave de API. Não há cobrança por
@@ -54,10 +54,8 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # O token do próprio workflow (escopo do job, expira com ele) em vez do GitHub App do Claude, que pediria
-          # escrita no repositório inteiro. Os comentários de linha saem como github-actions[bot]
+          # escrita no repositório inteiro. A action o usa para ler o PR; quem comenta é o passo "Publicar a revisão"
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          # A classificação dos comentários de linha roda com uma chave de API, que não usamos: posta direto
-          classify_inline_comments: 'false'
           prompt: |
             REPO: ${{ github.repository }}
             PR: ${{ github.event.pull_request.number }}
@@ -83,28 +81,28 @@ jobs:
 
             Como responder:
             - Use `gh pr diff` e `gh pr view` para ler o PR; abra os arquivos que precisar para entender o contexto.
-            - Comentário de linha só para um problema concreto, com o porquê e a correção sugerida.
-            - A revisão geral vai no campo `review` da sua resposta final (o workflow a publica como comentário;
-              você não tem ferramenta para publicar). Em markdown, com as seções: Resumo (2 a 3 frases), Achados
-              (por gravidade: alta, média, baixa; cada um com arquivo:linha), Prova e Documentação. Sem elogios
-              genéricos. Se não houver achado, diga isso em uma linha: é um resultado válido.
+            - A revisão vai no campo `review` da sua resposta final (o workflow a publica como comentário; você
+              não tem ferramenta para publicar nada). Em markdown, com as seções: Resumo (2 a 3 frases), Achados
+              (por gravidade: alta, média, baixa; cada um com arquivo:linha, o porquê e a correção sugerida), Prova e
+              Documentação. Sem elogios genéricos. Se não houver achado, diga isso em uma linha: é um resultado válido.
             - Termine com: "_Revisão consultiva por IA (ADR-0019): confira antes de agir; não substitui os checks._"
             - Não proponha mudanças fora do escopo do PR.
           # Sonnet: bom em revisão de código e mais leve na cota que o Opus (um review: < 1 ponto da janela de 5 h do
           # Pro, medido). Limite de turnos para um PR grande não consumir a janela inteira.
           #
-          # Ferramentas: só LER, mais o comentário de linha. A IA NÃO publica a revisão geral: ela a devolve no
-          # `--json-schema` e o passo seguinte (código nosso) publica. Com o `gh pr comment` na mão do modelo, um
-          # prompt injection pedia `--body-file /proc/self/environ` e publicava os tokens sem passar pelo `Read` (achado
-          # do 2º review); regra de Bash que restringe argumento "não é fronteira de segurança" (documentação do
-          # Claude Code), então a ferramenta saiu em vez de ser filtrada.
+          # Ferramentas: só LER (ADR-0020). O modelo não publica nada: devolve a revisão no `--json-schema` e o passo
+          # seguinte (código nosso) publica, depois da trava. Com o `gh pr comment` na mão do modelo, um prompt
+          # injection pedia `--body-file /proc/self/environ` e publicava os tokens sem passar pelo `Read` (2º review);
+          # regra de Bash que restringe argumento "não é fronteira de segurança" (documentação do Claude Code), então a
+          # ferramenta saiu em vez de ser filtrada. O comentário de linha saiu pelo mesmo motivo (4º review): era o
+          # último texto do modelo que chegava ao PR sem passar pela trava, e não foi usado em nenhum review.
           # O deny REDUZ a leitura fora do repositório (`//` = caminho absoluto, `~` = home; vale para Grep e Glob em
           # "best-effort"): /proc tem os tokens no ambiente do processo, a home oculta guarda credenciais. O repositório
           # fica em ~/work/..., fora do `~/.*`
           claude_args: |
             --model claude-sonnet-5-5
             --max-turns 20
-            --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),mcp__github_inline_comment__create_inline_comment"
+            --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*)"
             --disallowedTools "Read(//proc/**),Read(//sys/**),Read(//etc/**),Read(~/.*/**)"
             --json-schema '{"type":"object","properties":{"review":{"type":"string"}},"required":["review"]}'
 
@@ -133,7 +131,7 @@ jobs:
           fi
           printf '%s\n' "$REVIEW" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
 
-      # A revisão não saiu (a action falhou, a cota acabou, os turnos estouraram, ou a trava disparou): um aviso com
+      # A revisão não saiu (qualquer passo falhou: a action, a cota, os turnos, a trava, o checkout): um aviso com
       # texto FIXO, nosso, para que "espere o comentário antes do squash" (CONTRIBUTING) sempre termine num comentário.
       # O check fica vermelho, mas não bloqueia o merge: ele não está no Ruleset (consultivo)
       - name: Avisar que a revisão falhou
@@ -144,6 +142,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           printf '%s\n\n%s\n' \
-            "A revisão por IA **não foi publicada** neste PR (falha da action, cota esgotada ou trava de credencial). Veja o run: $RUN_URL" \
-            "_Aviso automático do workflow (ADR-0019). A revisão é consultiva e não bloqueia o merge._" \
+            "A revisão por IA **não foi publicada** neste PR: o job falhou. Veja o motivo no run: $RUN_URL" \
+            "_Aviso automático do workflow (ADR-0020). A revisão é consultiva e não bloqueia o merge._" \
             | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
