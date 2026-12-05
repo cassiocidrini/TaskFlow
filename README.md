@@ -259,6 +259,11 @@ O contrato da API tem duas guardas (Módulo 14.3): o job de qualidade confere se
 código, e o workflow [Contrato da API](.github/workflows/api-contract.yml) bloqueia mudanças **incompatíveis** (oasdiff)
 a menos que o PR tenha a label `breaking-change`.
 
+Todo PR humano também recebe uma [revisão por IA](.github/workflows/ai-review.yml) (Etapa E.6,
+[ADR-0019](docs/adr/0019-review-de-pr-por-ia-consultivo.md)): o Claude Code lê o diff com as regras do `AGENTS.md` e
+comenta no PR. É **consultiva**, fora dos checks obrigatórios: a IA erra com confiança, e quem decide o merge são os
+checks e quem lê o comentário.
+
 ---
 
 ## 🧭 Decisões de design

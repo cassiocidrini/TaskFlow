@@ -6,7 +6,8 @@
 > [`prisma.config.ts`](../../prisma.config.ts) · [`jest.config.ts`](../../jest.config.ts) · [`package.json`](../../package.json) (scripts) ·
 > [`Dockerfile`](../../Dockerfile) · [`.dockerignore`](../../.dockerignore) · [`scripts/docker/image-smoke.mjs`](../../scripts/docker/image-smoke.mjs) ·
 > [`.github/dependabot.yml`](../../.github/dependabot.yml) · [`.github/workflows/codeql.yml`](../../.github/workflows/codeql.yml) ·
-> [`CONTRIBUTING.md`](../../CONTRIBUTING.md) · [`.github/pull_request_template.md`](../../.github/pull_request_template.md)
+> [`CONTRIBUTING.md`](../../CONTRIBUTING.md) · [`.github/pull_request_template.md`](../../.github/pull_request_template.md) ·
+> [`.github/workflows/ai-review.yml`](../../.github/workflows/ai-review.yml) (revisão por IA, consultiva: [Módulo 08](08-ia-no-desenvolvimento.md), E.6)
 
 ---
 
@@ -642,6 +643,7 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 - [x] CD, deploy: PR de deploy aberto por um GitHub App e o Argo CD aplicando (Módulo 02, 2.6b)
 - [x] Cadeia de suprimentos: `npm audit` e Trivy como portões, Dependabot, CodeQL e actions por SHA (Etapa E.2)
 - [x] `CONTRIBUTING.md` e template de PR (Etapa E.4)
+- [x] Revisão de PR por IA, consultiva e fora do Ruleset, com a cota da assinatura (Etapa E.6, [ADR-0019](../adr/0019-review-de-pr-por-ia-consultivo.md))
 - [x] Postmortem sem culpados do bug de prioridade, com o modelo para os próximos ([`docs/postmortems/`](../postmortems/README.md), Etapa E.5)
 
 ---
