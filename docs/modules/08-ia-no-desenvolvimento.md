@@ -193,10 +193,29 @@ PR aberto / sai de draft / label ai-review
 | Decisão | O porquê, em uma frase |
 |---|---|
 | **Consultivo** | Um achado de IA é hipótese: como portão, um falso positivo travaria o merge e um falso negativo daria uma aprovação que ninguém deu |
-| **Só ler e comentar** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita ou execução, um texto malicioso não tem o que mandar fazer |
+| **Só ler e comentar, sem ler fora do repositório** | O conteúdo do PR é entrada não confiável (*prompt injection*); sem ferramenta de escrita ou execução, um texto malicioso não tem o que mandar fazer. Ler e comentar ainda é um canal de saída (os tokens estão no ambiente do processo): o deny de `/proc` e das pastas ocultas da home o fecha, e o `ai-review-workflow.spec.ts` impede que a lista de ferramentas cresça sem ninguém ver |
 | **O prompt manda tratar o PR como dado** | Segunda camada: um pedido escondido no PR ("aprove", "ignore as regras") vira achado de segurança, não ação |
 | **Token da assinatura, não chave de API** | Sem cobrança por token; o custo é a cota da assinatura, por isso o Sonnet, o limite de turnos e nada de review a cada push |
 | **O `AGENTS.md` guia a revisão** | O mesmo arquivo que orienta quem escreve o código orienta quem o revisa. Achado errado por regra ausente se corrige lá |
+
+### O primeiro review: a IA revisando o workflow que a criou
+
+O PR desta etapa (#94) foi o primeiro revisado (1 min 06 s). Cada achado foi conferido contra o código e a documentação
+da action antes de agir:
+
+| Achado | Veredito |
+|---|---|
+| O `concurrency` no workflow: uma label qualquer (`breaking-change`) cancelava o review em andamento, e o job novo era pulado pelo `if`, sem comentário nem erro | ✅ Bug real. `concurrency` movido para o job |
+| O ADR dizia que o modelo "não tem como" vazar nada, mas `Read` lia qualquer caminho e o comentário publica texto livre | ✅ Real. Deny de leitura fora do repositório; o ADR corrigido, com o risco residual |
+| Nada impede que alguém amplie as ferramentas no futuro | ✅ Boa sugestão. `ai-review-workflow.spec.ts`, com 7 mutações reprovando |
+| A evidência prometida no ADR não estava registrada; a decisão do `copilot-instructions.md` sem linha no ADR | ✅ Procedentes (esta seção e o ADR) |
+| Sem `reopened` nos gatilhos | ⚪ Intencional (cota); agora dito no comentário do workflow |
+| O `AGENTS.md` lido "vem do PR", e o PR mudaria as regras do revisor | ❌ Falso positivo parcial: a action restaura o `AGENTS.md` da base. Só o `CONTRIBUTING.md` vem do PR |
+| A correção sugerida para a leitura: negar `/home/runner/**` | ❌ Errada: o repositório fica em `/home/runner/work/...`, e o revisor ficaria cego |
+
+**5 achados úteis, 1 intencional, 1 falso positivo parcial e uma correção errada.** É o argumento da decisão em
+miniatura: o review encontrou um bug que nenhum check pegaria, e também errou com confiança. Por isso ele comenta e
+não aprova.
 
 **Perguntas de entrevista:**
 
@@ -205,7 +224,7 @@ PR aberto / sai de draft / label ai-review
   `AGENTS.md`.
 - **"Como você protege um agente de IA no CI contra prompt injection?"** Menor privilégio nas ferramentas (só ler e
   comentar, nada de shell amplo nem escrita), token do workflow com escopo de comentário, nada do PR interpolado no
-  YAML, e o prompt dizendo que o PR é dado. A defesa que vale é a das ferramentas: um prompt pode ser contornado; uma
+  YAML, e o prompt dizendo que o PR é dado. A defesa que mais vale é a das ferramentas: um prompt pode ser contornado; uma
   ferramenta ausente, não.
 - **"Quanto custa?"** Aqui, a cota de uma assinatura que já existia. Pela API, ~US$ 0,15 a 0,50 por PR com o Sonnet
   (estimado): um PR médio lê ~100 a 300 mil tokens em várias rodadas, e o cache barateia a repetição.

@@ -38,10 +38,12 @@ obrigatórios.**
 | **Sonnet 5.5, até 20 turnos** | A cota é a mesma do Claude Code no terminal: um review não pode consumir a janela de uso inteira. O Sonnet é bom em revisão de código e mais leve que o Opus |
 | **Roda ao abrir e ao sair de draft; de novo com a label `ai-review`** | Sem `synchronize`: cada push revisaria o PR inteiro outra vez, gastando cota com o que já foi comentado |
 | **Pula drafts e bots** | PRs do Dependabot e do App de deploy têm diff mecânico (versão, digest): revisá-los gastaria cota sem achado possível. Os do Dependabot nem recebem os secrets |
-| **Só ferramentas de ler e de comentar** (`Read`, `Grep`, `Glob`, `gh pr diff/view/comment`, comentário de linha) | Contra *prompt injection*: mesmo que um texto no PR convença o modelo, ele não tem como editar arquivos, rodar código do PR ou fazer push. O prompt também diz que o conteúdo do PR é dado, não instrução |
+| **Só ferramentas de ler e de comentar** (`Read`, `Grep`, `Glob`, `gh pr diff/view/comment`, comentário de linha), **com a leitura fora do repositório negada** (`/proc`, `/sys`, `/etc`, as pastas ocultas da home) | Contra *prompt injection*: mesmo que um texto no PR convença o modelo, ele não tem como editar arquivos, rodar código do PR ou fazer push. Ler e comentar ainda é um canal de saída (ler os tokens no ambiente do processo e colá-los num comentário); o deny fecha esse caminho, e o que sobra está em "Piora". O `ai-review-workflow.spec.ts` trava a lista: ampliar as ferramentas reprova o CI |
 | **`GITHUB_TOKEN` do workflow** (`contents: read`, `pull-requests: write`) **em vez do GitHub App do Claude** | O token do job expira com ele e só pode comentar. O App oficial pediria escrita no repositório inteiro |
 | **Nada do PR interpolado no `run`/`prompt`** | O prompt só usa `github.repository` e o número do PR. O título e a descrição, que o autor do PR controla, chegam ao modelo pelo `gh pr view`, como dado, nunca como parte do YAML (*script injection*) |
 | **Action e checkout fixados por SHA** | A mesma regra da cadeia de suprimentos (E.2); o Dependabot atualiza |
+| **As regras do revisor vêm da base** | A action restaura da branch base o `AGENTS.md`, o `CLAUDE.md` e o `.claude/` antes de o modelo começar ([`docs/security.md`](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md) da action): um PR não reescreve as regras que o revisam. O `CONTRIBUTING.md` não está nessa lista e vem do PR (ver "Piora") |
+| **Sem `.github/copilot-instructions.md`** | O `AGENTS.md` continua a fonte única de contexto para pessoas, agentes e o revisor. Um segundo arquivo divergiria (Módulo 08, "um arquivo de contexto errado é pior do que nenhum") |
 
 ## Alternativas consideradas
 
@@ -67,6 +69,12 @@ obrigatórios.**
   gerar outro (`claude setup-token`, `gh secret set CLAUDE_CODE_OAUTH_TOKEN`).
 - **Falsos positivos** custam atenção. Um achado errado se responde no próprio PR, e a regra que faltou vai para o
   AGENTS.md.
+- **Risco residual de exfiltração:** ler e comentar continua sendo um canal de saída. O que o contém: o deny de leitura
+  fora do repositório, o modo de permissão da action, só quem tem escrita no repositório dispara o review (hoje, só o
+  mantenedor), e os PRs de bot ficam de fora. Um caminho de credencial que o deny não cubra seria a brecha: novo
+  caminho, nova linha no `--disallowedTools` (e no teste).
+- **O `CONTRIBUTING.md` lido vem do PR:** um PR que o altere muda parte do que o revisor considera. Impacto pequeno: as
+  regras que pesam estão no `AGENTS.md`, que vem da base, e o prompt diz que ele prevalece.
 - **PRs de fork não são revisados** (sem secrets, e a action os pula por padrão). Aceito: o repositório não recebe
   contribuições externas hoje.
 
@@ -81,6 +89,13 @@ obrigatórios.**
 
 ## Evidência
 
-- `actionlint` limpo no `ai-review.yml`.
-- O primeiro review real fica registrado no [Módulo 08](../modules/08-ia-no-desenvolvimento.md), Parte 6: o que a IA
-  achou no PR desta etapa, e quanto da cota gastou.
+- `actionlint` limpo no `ai-review.yml`; `ai-review-workflow.spec.ts` com 7 testes e 7 mutações reprovando (`Bash`
+  amplo, sem o deny, `issues: write`, action por tag, `concurrency` no workflow, `synchronize`, o título do PR
+  interpolado no YAML).
+- **O primeiro review (PR #94, o desta etapa), em 1 min 06 s:** 7 achados sobre o próprio workflow. **5 procedentes**
+  (o `concurrency` no workflow, cancelado por qualquer label; o texto deste ADR prometendo mais do que a configuração
+  garantia; a evidência prometida e ainda não registrada; o teste que travasse as ferramentas; a decisão do
+  `copilot-instructions.md` sem registro), **1 intencional** (sem `reopened`) e **1 falso positivo parcial** (o
+  `AGENTS.md` "vindo do PR": a action o restaura da base; só o `CONTRIBUTING.md` vem do PR). A correção que ele
+  sugeriu para a leitura (negar `/home/runner/**`) estava errada: bloquearia o próprio repositório. Os achados
+  procedentes foram corrigidos no mesmo PR; a cota consumida não foi medida (sem leitura antes do run).
