@@ -1,6 +1,6 @@
 # Módulo 04 — Modelagem NoSQL com DynamoDB
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 18/10/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Onde vive no código:** [`scripts/dynamo/`](../../scripts/dynamo/) (scripts de estudo executados via `npm run dynamo:*`) ·
 > LocalStack no [`docker-compose.yml`](../../docker-compose.yml)
@@ -8,6 +8,11 @@
 > ℹ️ **Escopo:** este módulo é um **laboratório de modelagem**. A API do TaskFlow persiste em PostgreSQL; os
 > scripts em `scripts/dynamo/` modelam o **mesmo domínio** (usuários, projetos, tarefas) em DynamoDB para comparar
 > as duas abordagens.
+>
+> O DynamoDB também tem um uso **real** no projeto, fora deste laboratório: a tabela `taskflow-push-deliveries`
+> ([`terraform/push.tf`](../../terraform/push.tf), on-demand, com TTL) guarda a idempotência da Lambda que envia os
+> push ([Módulo 13.7](13-mensageria-kafka.md)). É o caso de uso em que ele brilha: acesso por chave exata (o `pushId`),
+> `PutItem` condicional para "reservar" o envio, e expiração automática (`expiresAt`).
 
 ---
 
@@ -322,8 +327,7 @@ Mesma tabela, mesmos itens, mas agrupados e ordenados por outra chave.
 
 ## 🚧 Limitações e próximos passos
 
-- **Configuração repetida:** endpoint, região e credenciais do LocalStack estão fixos e **repetidos em 4 arquivos** (`client.ts`, `createTable.ts`, `deleteTable.ts`, `listTables.ts`). O certo seria um único cliente configurado por variável de ambiente, o mesmo princípio aplicado à API no [`env.schema.ts`](../../src/config/env.schema.ts).
-- **Scripts dentro de `src/`:** são laboratório, não código de produção. O lugar natural seria `scripts/` ou `labs/`.
+- **Configuração repetida:** endpoint, região e credenciais do LocalStack estão fixos e **repetidos em 5 arquivos** de `scripts/dynamo/`. O certo seria um único cliente configurado por variável de ambiente, o mesmo princípio aplicado à API no [`env.schema.ts`](../../src/config/env.schema.ts).
 - **Sem paginação nas queries:** os scripts leem uma página só. Com dados reais, seria preciso iterar pelo `LastEvaluatedKey`.
 - **Próximo experimento natural:** alimentar a tabela DynamoDB a partir das **projeções** do TaskFlow (o `tasks_read` em DynamoDB), demonstrando CQRS com bancos diferentes em cada lado.
 

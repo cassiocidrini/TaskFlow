@@ -1,6 +1,6 @@
 # Módulo 07 — Testes (unitários, integração e E2E)
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 10/11/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
 > **Onde vive no código:** [`test/`](../../test/) · [`jest.config.ts`](../../jest.config.ts) ·
 > helpers em [`test/e2e/support/e2e-app.ts`](../../test/e2e/support/e2e-app.ts) e
@@ -12,13 +12,14 @@
 ## 🎯 Objetivo
 
 Escrever **testes de verdade**: não só o caminho feliz, mas as **propriedades** que o sistema precisa garantir
-(autorização, concorrência, idempotência, ordem de efeitos), em três níveis:
+(autorização, concorrência, idempotência, ordem de efeitos), em quatro níveis (números do CI da `main`, 05/12/2026):
 
 | Nível | Testes | Infraestrutura | O que prova |
 |---|---:|---|---|
-| **Unitários** | 166 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish` |
-| **Integração** | 27 | **PostgreSQL real** (Testcontainers) | Concorrência otimista, atomicidade, envelope de metadados, idempotência das projeções, ordem do graceful shutdown |
-| **E2E** | 38 | HTTP + PostgreSQL real | 401/400/404/409, anti-IDOR, ciclo de vida, histórico com autor, paginação, `X-Correlation-Id`, health checks |
+| **Unitários** | 469 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish`, contrato de integração, regras dos consumers, feature flags, versão mínima, e as guardas de configuração: manifestos do Kubernetes, workflows do CI (scripts executados de verdade), imagens fixadas, exceções de vulnerabilidade |
+| **Integração** | 97 | **PostgreSQL real** (Testcontainers), `promtool` | Concorrência otimista, atomicidade de `events` + `outbox`, envelope de metadados, idempotência das projeções e dos consumers, ordem do graceful shutdown, replay, *upcaster*, a migração do `DROP`, regras de alerta disparando |
+| **E2E** | 82 | HTTP + PostgreSQL real | 401/400/404/409/422/426, anti-IDOR, ciclo de vida, histórico com autor, paginação, `X-Correlation-Id`, `X-Platform`/`X-App-Version`, `Idempotency-Key`, feature flags, `TRUST_PROXY_HOPS`, health checks |
+| **Streaming** | 13 | **Kafka + PostgreSQL reais** | Outbox → relay → tópico → consumer: chave, ordem, um trace só, DLT, redrive, dois grupos no mesmo tópico |
 
 **Por que importa:** quase todo dev "escreve teste". Pouca gente testa uma *race condition* com 10 escritas
 simultâneas contra um banco real, ou prova que uma requisição não autorizada grava **zero** eventos. É a diferença
@@ -41,7 +42,7 @@ entre teste como cerimônia e teste como **garantia**.
 
 | | Unitário | Integração | E2E |
 |---|---|---|---|
-| Velocidade | ~3 s para os 166 | ~1 min | ~1,5 min |
+| Velocidade | ~5 s para os 469 | ~2 min | ~1,5 min |
 | Quando rodar | O tempo todo | Ao mexer em banco, Event Store, projeção | Ao mexer em controller, guard, módulo |
 | Pega | Regra errada, decisão errada | SQL, constraint, tipo de coluna, `ON CONFLICT` | Guard esquecido, módulo não importado, migração × código |
 
@@ -76,37 +77,43 @@ afterAll    → derruba o container
 test/
 ├── setup.ts                    # DISABLE_THROTTLE=true, NODE_ENV=test (antes de tudo)
 ├── setup-slow-suites.ts        # timeout de 60 s, só para integração, E2E e streaming
-├── support/                    # imagens dos containers (as MESMAS tags do compose: Postgres, Kafka, Prometheus) e startInMemoryTracing()
-├── unit/                       # 28 arquivos, 272 testes (inclui o JSON do dashboard do Grafana)
-├── integration/
-│   ├── support/test-database.ts   # startTestDatabase(): Postgres + migrações
-│   ├── alert-rules.spec.ts        # 3 testes (promtool check + test rules das regras de alerta — Módulo 13.6d)
-│   ├── event-replay.spec.ts       # 7 testes (replay pela outbox, UNIQUE parcial, lock por agregado — Módulo 13.6b)
-│   ├── event-store.spec.ts        # 18 testes
-│   ├── graceful-shutdown.spec.ts  # 3 testes (ordem do app.close() com HTTP real, Módulo 01)
-│   ├── notifications-handler.spec.ts # 6 testes (idempotência do consumer, Módulo 13.4)
-│   ├── outbox.spec.ts             # 9 testes (atomicidade events + outbox, Módulo 13.2; trace_context)
-│   ├── outbox-relay.spec.ts       # 6 testes (lock, duas réplicas, falha, limpeza — Módulo 13.3)
-│   ├── processed-events-cleaner.spec.ts # 4 testes (limpeza por data, em lotes — Módulo 13.6c)
-│   ├── projections.spec.ts        # 6 testes
-│   └── reports-handler.spec.ts    # 9 testes (guarda de versão, concorrência nos dois níveis, CHECK — Módulo 13.6a)
-├── e2e/
-│   ├── support/e2e-app.ts         # startE2EApp(), resetDatabase(), registerAndLogin(), eventually()
-│   ├── auth.e2e-spec.ts           # 12 testes
-│   ├── correlation.e2e-spec.ts    # 5 testes (X-Correlation-Id, Módulo 01)
-│   ├── health.e2e-spec.ts         # 3 testes (probes sem token, Módulo 01)
-│   ├── notifications.e2e-spec.ts  # 5 testes (GET /me/notifications, Módulo 13.4)
-│   ├── reports.e2e-spec.ts        # 5 testes (GET /projects/:id/stats, dono × intruso — Módulo 13.6a)
-│   └── tasks.e2e-spec.ts          # 19 testes (inclui API → outbox, Módulo 13.2)
-├── streaming/
-│   ├── support/kafka-container.ts # startTestKafka(): apache/kafka real, porta anunciada = porta mapeada
-│   ├── dead-letter.streaming-spec.ts   # 4 testes (poison pill, falha desconhecida, banco fora, DLT fora — Módulo 13.5)
-│   ├── outbox-relay.streaming-spec.ts  # 2 testes (outbox → relay → Kafka → consumer, Módulo 13.3)
-│   ├── redrive.streaming-spec.ts       # 1 teste (bug → DLT → correção → redrive, auditoria — Módulo 13.6c)
-│   ├── notifications.streaming-spec.ts # 4 testes (republicação, restart, falha com backoff, um trace só — Módulo 13.4)
-│   └── reports.streaming-spec.ts       # 2 testes (dois grupos no mesmo tópico, republicação; reconstrução pelo replay — 13.6a/b)
-└── load/                       # k6 e experimentos (NÃO são testes do Jest)
+├── support/                    # imagens dos containers (as MESMAS tags do compose: Postgres, Kafka, Prometheus),
+│                               # startInMemoryTracing() e o leitor de .env dos testes
+├── unit/                       # 48 arquivos. Além do domínio e dos handlers, as guardas de CONFIGURAÇÃO: os
+│                               # manifestos do Kubernetes (k8s-*.spec.ts), os workflows do CI (ai-review-workflow,
+│                               # workflow-timeouts), as imagens fixadas (test-images), as exceções de
+│                               # vulnerabilidade, o dashboard do Grafana e o snapshot do OpenAPI
+├── integration/                # 16 arquivos, Postgres real
+│   ├── support/                   # startTestDatabase() (Postgres + migrações); o processo filho da telemetria
+│   ├── event-store.spec.ts        # concorrência otimista, atomicidade, envelope de metadados
+│   ├── projections.spec.ts        # entrega duplicada e simultânea → 1 linha
+│   ├── graceful-shutdown.spec.ts  # a ordem do app.close() com HTTP real (Módulo 01)
+│   ├── telemetry-export.spec.ts   # a telemetria SAI do processo (Módulo 01)
+│   ├── outbox*.spec.ts            # atomicidade events + outbox; relay com lock e duas réplicas (13.2, 13.3)
+│   ├── *-handler.spec.ts          # idempotência dos consumers notifications e reports (13.4, 13.6a)
+│   ├── event-replay.spec.ts       # replay pela outbox, lock por agregado (13.6b)
+│   ├── processed-events-cleaner.spec.ts # limpeza por data, em lotes (13.6c)
+│   ├── alert-rules.spec.ts        # promtool: as regras de alerta disparam quando devem (13.6d)
+│   ├── app-version-policy.spec.ts, feature-flag-admin.spec.ts # os comandos com auditoria (14.2, 14.6)
+│   ├── idempotency.spec.ts        # a chave na transação do efeito; 10 pedidos simultâneos = 1 tarefa (14.5)
+│   └── task-event-upcaster.spec.ts, drop-due-date-migration.spec.ts # o expand/contract do prazo (14.4)
+├── e2e/                        # 14 arquivos, HTTP + Postgres real
+│   ├── support/                   # startE2EApp(), resetDatabase(), registerAndLogin(), eventually(); trust-proxy
+│   ├── auth, tasks, notifications, reports  # dono × intruso, ciclo de vida, anti-IDOR
+│   ├── correlation, health        # X-Correlation-Id e probes (Módulo 01)
+│   ├── client, version-gate, due, idempotency, feature-flags, task-list-with-stats  # Módulo 14
+│   └── trust-proxy, trust-proxy-off  # o IP do cliente atrás do Envoy, uma configuração por arquivo (Módulo 02)
+└── streaming/                  # 5 arquivos, Kafka + Postgres reais
+    ├── support/kafka-container.ts # startTestKafka(): apache/kafka real, porta anunciada = porta mapeada
+    ├── outbox-relay               # outbox → relay → Kafka → consumer (13.3)
+    ├── notifications              # republicação, restart, falha com backoff, um trace só (13.4)
+    ├── dead-letter                # poison pill, falha desconhecida, banco fora, DLT fora (13.5)
+    ├── redrive                    # bug → DLT → correção → redrive, auditoria (13.6c)
+    └── reports                    # dois grupos no mesmo tópico; reconstrução pelo replay (13.6a/b)
 ```
+
+Os testes de carga (k6 e autocannon) ficam em [`load/`](../../load/), fora de `test/`: medem a API rodando, não são
+testes do Jest ([Módulo 10](10-performance-load-testing.md)).
 
 O [`jest.config.ts`](../../jest.config.ts) define 4 *projects* (`unit`, `integration`, `e2e`, `streaming`), e os
 scripts selecionam cada um:
@@ -340,10 +347,13 @@ e é por isso que a mutação acima foi conferida: o teste precisa ser visto fal
 |---|---:|---:|---:|
 | Primeira versão deste módulo | 13 | 8 | 12 + 1 `todo` |
 | Antes do Módulo 13 | 166 | 27 | 38 |
-| **Hoje** | **272** | **71** | **49** |
+| Fim do Módulo 13 (24/11/2026) | 272 | 71 | 49 |
+| **Hoje** (05/12/2026, CI da `main`) | **469** | **97** | **82** |
 
 Mais **13 testes de streaming** (Kafka real), em ~75 s com as imagens em cache (o do DLT indisponível espera um
-timeout real de 10 s do produtor).
+timeout real de 10 s do produtor). O crescimento depois do Módulo 13 veio do Módulo 14 (versão mínima, idempotência,
+feature flags, expand/contract) e das guardas de configuração dos Módulos 02 e 03 e da Etapa E: testes que leem
+manifestos e workflows, e um que **executa** o script de publicação da revisão por IA.
 
 A suíte completa (`npm test`, em sequência) leva cerca de 3 minutos numa máquina de desenvolvimento com 8 GB
 reservados ao Docker. No CI, as quatro suítes rodam em VMs separadas e em paralelo.

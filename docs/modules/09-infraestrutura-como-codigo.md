@@ -1,8 +1,8 @@
 # Módulo 09 — Infraestrutura como Código (Terraform)
 
-> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 21/10/2026
+> **Projeto:** TaskFlow · **Trilha:** Do Pleno ao Excelente · **Última revisão:** 05/12/2026
 >
-> **Onde vive no código:** [`terraform/`](../../terraform/) (`main.tf`, `sns.tf`, `backend.tf`) ·
+> **Onde vive no código:** [`terraform/`](../../terraform/) (`main.tf`, `sns.tf`, `push.tf`, `backend.tf`) ·
 > script [`scripts/dev/localstack.mjs`](../../scripts/dev/localstack.mjs) (`npm run aws:*`) ·
 > LocalStack no [`docker-compose.yml`](../../docker-compose.yml)
 
@@ -10,7 +10,7 @@
 
 ## 🎯 Objetivo
 
-Provisionar os serviços AWS do TaskFlow (S3, SQS, SNS e IAM) com **Terraform**, de forma **declarativa, versionada
+Provisionar os serviços AWS do TaskFlow (S3, SQS, SNS, IAM e, desde o Módulo 13.7, DynamoDB e Lambda) com **Terraform**, de forma **declarativa, versionada
 e reproduzível**, usando o **LocalStack** para emular a AWS localmente, sem custo.
 
 **Por que importa:** infraestrutura criada clicando no console não tem histórico, revisão nem reprodutibilidade. Com
