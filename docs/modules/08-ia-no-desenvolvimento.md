@@ -265,7 +265,21 @@ passou a provar comportamento e apontou o que restava:
 ("não tem como vazar", "o deny fecha", "11 mutações" sem prova). E a regra que eu mesmo escrevi, eu contornei: foi
 preciso o revisor apontá-la duas vezes.
 
-**As mutações** (`ai-review-workflow.spec.ts`, PR #98), 21, todas reprovando: o comentário de linha de volta; o
+### O quinto review: nada alto nem médio
+
+Sobre a versão com o ADR-0020, nenhum achado alto ou médio; 7 baixos, todos procedentes e corrigidos antes do merge:
+o número de mutações divergente entre o ADR e este módulo (erro meu: o ADR repetia um número de uma rodada anterior, e
+agora aponta para cá); **a trava falhando aberta** se o próprio `grep` desse erro (código 2 tratado como "não achou":
+agora só o código 1 libera, e o teste prova com um `grep` falso que falha); o `ghr_` fora do padrão, e um caso de teste
+por prefixo declarado; o teste dependendo de `bash` e `jq` (pulado com aviso fora do CI, obrigatório no CI); o passo
+de aviso testado só pela presença (agora executado); e duas de forma. Uma observação virou evidência: o revisor leu o
+`AGENTS.md` da `main`, não o do PR, que é a restauração pela base funcionando.
+
+O placar final dos 5 reviews: **30 achados**, nenhum alto no último, e a curva esperada: de bugs e promessas falsas
+(1º e 2º) para provas fracas (3º e 4º) e, por fim, só arestas (5º).
+
+**As mutações** (`ai-review-workflow.spec.ts`, PR #98), 24, todas reprovando: a trava falhando aberta (erro do `grep`
+publica); sem o `ghr_`; o aviso sem o link do run; o comentário de linha de volta; o
 `gh pr comment` de volta; `Bash` amplo; sem o deny; sem o `--json-schema`; o schema sem o `required` ou com outro nome
 de campo; a trava com `exit 1` → `true`; o campo vazio com `exit 1` → `true`; sem `github_pat_`, sem JWT ou sem PEM; a
 trava só pelo prefixo; outra expressão no `jq`; a saída da IA interpolada no script; sem a condição de fork; o aviso

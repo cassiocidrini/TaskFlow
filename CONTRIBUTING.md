@@ -35,6 +35,7 @@ Rode antes de abrir o PR o que a sua mudança toca. O CI roda tudo de novo, mas 
 | Rota ou DTO (o contrato da API) | `npm run openapi:generate`, e commite o `docs/api/openapi.json` | Nenhuma |
 | `Dockerfile` ou dependência de produção | `npm run docker:smoke` e `npm run security:audit` | Docker |
 | `k8s/` | `npm run k8s:validate` | Docker |
+| `.github/workflows/ai-review.yml` | `npm run test:unit` (o `ai-review-workflow.spec.ts` **executa** os scripts do workflow) | `bash` e `jq` (no Windows, Git Bash; sem eles, esses testes são pulados com aviso, e no CI são obrigatórios) |
 | Comentários e Swagger | os scripts da skill [`taskflow-docs`](.claude/skills/taskflow-docs/SKILL.md) | Nenhuma |
 
 **Teste que passa não prova nada sozinho.** Para cada guarda nova, quebre o código de propósito (uma *mutação*) e

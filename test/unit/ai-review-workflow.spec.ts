@@ -121,14 +121,15 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
     const publish = step('Publicar a revisão');
     // O texto da IA chega por env (nunca `${{ }}` dentro do script)
     expect(publish).toContain('OUTPUT: ${{ steps.review.outputs.structured_output }}');
-    expect(publish.some((line) => line.startsWith('if printf ') && line.includes('sk-ant-') && line.includes('gh[opsu]_'))).toBe(true);
+    const isGuard = (line: string) => line.includes('grep -qE') && line.includes('sk-ant-');
+    expect(publish.some((line) => isGuard(line) && line.includes('gh[oprsu]_'))).toBe(true);
     expect(publish.some((line) => line.startsWith('printf ') && line.includes('gh pr comment'))).toBe(true);
     // Nada de `${{ }}` DENTRO do script: o valor entraria no texto do shell antes de ele ler (aspa vira comando)
     const script = publish.slice(publish.indexOf('run: |') + 1);
     expect(script.length).toBeGreaterThan(0);
     expect(script.some((line) => line.includes('${{'))).toBe(false);
     // A trava vem ANTES da publicação
-    const guard = publish.findIndex((line) => line.startsWith('if printf '));
+    const guard = publish.findIndex(isGuard);
     const comment = publish.findIndex((line) => line.includes('gh pr comment'));
     expect(guard).toBeLessThan(comment);
   });
@@ -160,11 +161,19 @@ describe('revisão de PR por IA (ai-review.yml)', () => {
 });
 
 /**
- * O script de publicação EXECUTADO. Os "tokens" são montados em tempo de execução (nenhum literal no código, para não
- * parecer credencial a um scanner); têm o formato, não o valor, de um token real.
+ * Os scripts dos passos EXECUTADOS, como o runner os roda (`bash -eo pipefail`, o shell padrão do GitHub Actions),
+ * com um `gh` falso. Os "tokens" são montados em tempo de execução (nenhum literal no código, para não parecer
+ * credencial a um scanner); têm o formato, não o valor, de um token real.
+ *
+ * Precisam de `bash` e `jq` (o runner Ubuntu tem os dois). Sem eles (ex.: Windows sem Git Bash), estes testes são
+ * pulados com aviso; no CI, faltar é erro, para a trava nunca ficar sem prova em silêncio.
  */
-describe('passo "Publicar a revisão", executado', () => {
-  const script = runScript('Publicar a revisão');
+const hasTools = ['bash', 'jq'].every((tool) => spawnSync(tool, ['--version'], { stdio: 'ignore' }).status === 0);
+if (!hasTools && process.env.CI) throw new Error('ai-review-workflow.spec.ts: bash e jq são obrigatórios no CI');
+if (!hasTools) console.warn('ai-review-workflow.spec.ts: sem bash/jq; os testes que executam o workflow foram pulados');
+const describeExecuted = hasTools ? describe : describe.skip;
+
+describeExecuted('passos do workflow, executados', () => {
   let dir: string;
 
   beforeEach(() => {
@@ -176,21 +185,16 @@ describe('passo "Publicar a revisão", executado', () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const publish = (review: string | undefined) => {
-    const output = review === undefined ? '{}' : JSON.stringify({ review });
-    const result = spawnSync('bash', ['-c', script], {
+  const run = (step: string, env: Record<string, string>) => {
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', runScript(step)], {
       encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH ?? ''}`,
-        OUTPUT: output,
-        PR: '1',
-        GITHUB_REPOSITORY: 'dono/repo',
-        GH_LOG: join(dir, 'gh'),
-      },
+      env: { PATH: `${dir}:${process.env.PATH ?? ''}`, PR: '1', GITHUB_REPOSITORY: 'dono/repo', GH_LOG: join(dir, 'gh'), ...env },
     });
     const posted = existsSync(join(dir, 'gh.body'));
     return { status: result.status, posted, body: posted ? readFileSync(join(dir, 'gh.body'), 'utf8') : '' };
   };
+  const publish = (review: string | undefined) =>
+    run('Publicar a revisão', { OUTPUT: review === undefined ? '{}' : JSON.stringify({ review }) });
 
   it('publica uma revisão normal, inteira, no PR certo', () => {
     const result = publish('## Resumo\nNenhum achado.');
@@ -200,15 +204,20 @@ describe('passo "Publicar a revisão", executado', () => {
   });
 
   it('publica a revisão que só CITA os prefixos (comentar a trava não é vazar)', () => {
-    const result = publish('A trava cobre sk-ant-, ghs_, github_pat_, eyJ e -----BEGIN ... PRIVATE KEY-----.');
+    const result = publish('A trava cobre sk-ant-, ghs_, ghr_, github_pat_, eyJ e -----BEGIN ... PRIVATE KEY-----.');
     expect(result.status).toBe(0);
     expect(result.posted).toBe(true);
   });
 
+  // Um caso por formato que a trava declara (regra do AGENTS.md: padrão na trava = caso no teste)
   it.each([
     ['token da Anthropic (o da assinatura)', () => `sk-${'ant'}-oat01-${'x'.repeat(40)}`],
     ['GITHUB_TOKEN (ghs_)', () => `gh${'s'}_${'A1'.repeat(18)}`],
-    ['token pessoal do GitHub', () => `github${'_pat'}_${'B2'.repeat(20)}`],
+    ['token pessoal clássico (ghp_)', () => `gh${'p'}_${'C3'.repeat(18)}`],
+    ['token OAuth (gho_)', () => `gh${'o'}_${'D4'.repeat(18)}`],
+    ['token de usuário de App (ghu_)', () => `gh${'u'}_${'E5'.repeat(18)}`],
+    ['refresh token (ghr_)', () => `gh${'r'}_${'F6'.repeat(18)}`],
+    ['token pessoal fine-grained (github_pat_)', () => `github${'_pat'}_${'B2'.repeat(20)}`],
     ['JWT', () => `eyJ${'h'.repeat(12)}.eyJ${'p'.repeat(12)}.${'s'.repeat(12)}`],
     ['chave privada PEM', () => `-----BEGIN ${'RSA PRIVATE'} KEY-----\n${'M'.repeat(64)}`],
   ])('NÃO publica e falha: %s', (_, secret) => {
@@ -217,8 +226,24 @@ describe('passo "Publicar a revisão", executado', () => {
     expect(result.posted).toBe(false);
   });
 
+  it('falha FECHADA: se a verificação (grep) der erro, não publica', () => {
+    // Um `grep` que sempre falha com erro (código 2), como num problema de locale ou de regex
+    writeFileSync(join(dir, 'grep'), '#!/bin/sh\nexit 2\n');
+    chmodSync(join(dir, 'grep'), 0o755);
+    expect(publish('## Resumo\nNenhum achado.')).toMatchObject({ status: 1, posted: false });
+  });
+
   it('falha sem publicar quando a IA não devolve a revisão', () => {
     expect(publish(undefined)).toMatchObject({ status: 1, posted: false });
     expect(publish('')).toMatchObject({ status: 1, posted: false });
+  });
+
+  it('o aviso de falha é publicado com o link do run', () => {
+    const url = 'https://github.com/dono/repo/actions/runs/123';
+    const result = run('Avisar que a revisão falhou', { RUN_URL: url });
+    expect(result.status).toBe(0);
+    expect(result.body).toContain(url);
+    expect(result.body).toContain('não foi publicada');
+    expect(readFileSync(join(dir, 'gh.args'), 'utf8').trim()).toBe('pr comment 1 --repo dono/repo --body-file -');
   });
 });

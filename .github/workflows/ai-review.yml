@@ -1,8 +1,8 @@
 name: Revisão por IA
 
 # Review de PR por IA (Etapa E.6, ADR-0019 e ADR-0020): o Claude Code lê o diff com as regras do AGENTS.md e do
-# CONTRIBUTING.md, e o workflow publica a revisão no PR. CONSULTIVO: não é check obrigatório do Ruleset. A IA erra com confiança (Módulo 08); quem decide o
-# merge são os 8 checks e a pessoa que lê o comentário.
+# CONTRIBUTING.md, e o workflow publica a revisão no PR. CONSULTIVO: não é check obrigatório do Ruleset. A IA erra com
+# confiança (Módulo 08); quem decide o merge são os 8 checks e a pessoa que lê o comentário.
 #
 # Credencial: um token da assinatura Claude Pro (`claude setup-token`), e não uma chave de API. Não há cobrança por
 # token; o custo é a cota de uso da assinatura, a mesma do Claude Code no terminal. Por isso o modelo é o Sonnet, com
@@ -123,10 +123,13 @@ jobs:
           # O FORMATO de um token (prefixo + sequência longa), e não o prefixo sozinho: uma revisão que comenta esta
           # trava cita "sk-ant-" e "ghs_" e não pode ser bloqueada por isso. Cobre: token da Anthropic (o da
           # assinatura), tokens do GitHub (o GITHUB_TOKEN é ghs_), JWT (tokens do runner) e o cabeçalho de uma chave
-          # privada PEM. NÃO cobre texto codificado (base64) ou quebrado em pedaços: é a última barreira, não a única.
+          # privada PEM. NÃO cobre texto codificado (base64) ou quebrado em pedaços/linhas: é a última barreira, não a
+          # única. Falha FECHADA: só o código 1 do grep ("não achou") libera; 0 (achou) e erro (2) bloqueiam.
           # O teste ai-review-workflow.spec.ts EXECUTA este script com um `gh` falso
-          if printf '%s' "$REVIEW" | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|gh[opsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
-            echo "::error::A revisão tem texto com formato de credencial; NÃO publicada"
+          RC=0
+          printf '%s' "$REVIEW" | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|gh[oprsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' || RC=$?
+          if [ "$RC" -ne 1 ]; then
+            echo "::error::A revisão tem texto com formato de credencial (ou a verificação falhou); NÃO publicada"
             exit 1
           fi
           printf '%s\n' "$REVIEW" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
