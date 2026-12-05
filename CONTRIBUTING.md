@@ -48,6 +48,8 @@ git switch main && git pull --ff-only        → a branch sai da main ATUALIZADA
 git switch -c feat/<assunto>                 → uma branch por assunto, um PR por etapa
 commits no padrão Conventional               → ver abaixo
 git push -u origin feat/<assunto>            → o PR abre com o template (.github/pull_request_template.md)
+                                               (pela interface web; o `gh pr create --fill` NÃO usa o template:
+                                               use --body-file com a descrição preenchida)
 CI verde nos 8 checks obrigatórios           → vermelho? corrige na mesma branch
 espere e leia o comentário da revisão por IA → consultivo, mas ANTES do squash; corrija, e a label ai-review revisa de novo
 squash and merge                             → 1 PR = 1 commit na main (histórico linear)

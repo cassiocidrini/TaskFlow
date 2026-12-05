@@ -1,11 +1,15 @@
 /**
  * O script que fecha os PRs de deploy antigos (`scripts/k8s/close-stale-deploy-prs.sh`, Módulo 02, 2.6b).
  *
- * Protege as três travas que tornam seguro fechar PRs automaticamente:
- * - só PRs do App (autor) com a branch `deploy/local-*`: um PR humano parecido nunca é fechado;
+ * Protege as travas que tornam seguro fechar PRs automaticamente:
+ * - só PRs do App (autor) com a branch `deploy/local-<sha>` e um <sha> com formato de commit: um PR humano parecido,
+ *   ou um nome inesperado, nunca é fechado;
  * - só os de um commit ANCESTRAL do novo (a API `compare` responde `ahead`): um "Re-run" de um publish antigo não fecha
  *   o PR mais novo;
- * - nunca o próprio PR novo.
+ * - nunca o próprio PR novo;
+ * e o MELHOR ESFORÇO: uma falha (listar, `compare`, fechar) vira aviso, o PR em dúvida fica aberto, os outros candidatos
+ * continuam sendo avaliados, e o script sai com 0 (o deploy já foi aberto; o job não pode ficar vermelho por isso).
+ * Esse caso veio da revisão por IA do PR #103: com `set -e`, um erro do `compare` derrubava tudo.
  *
  * Roda o script de verdade (bash e jq) com um `gh` falso: a lista de PRs abertos e as respostas do `compare` vêm de
  * arquivos, e cada `gh pr close` é registrado. O formato das respostas foi conferido contra o repositório real (o
@@ -26,14 +30,23 @@ if (!hasTools && process.env.CI) throw new Error('close-stale-deploy-prs.spec.ts
 if (!hasTools) console.warn('close-stale-deploy-prs.spec.ts: sem bash/jq; os testes foram pulados');
 const describeExecuted = hasTools ? describe : describe.skip;
 
-/** Um `gh` falso: `pr list` lê prs.json; `api .../compare/<antigo>...<novo>` lê compare-<antigo>; `pr close` registra. */
+/**
+ * Um `gh` falso. `pr list` lê prs.json (ou falha, se existir `list-fail`); `api .../compare/<antigo>...<novo>` lê
+ * compare-<antigo> (ou falha, se o conteúdo for FAIL); `pr close` registra (ou falha, se existir `close-fail-<número>`).
+ */
 const FAKE_GH = `#!/bin/sh
 case "$1 $2" in
-  "pr list") cat "$FAKE/prs.json" ;;
-  "pr close") echo "$3" >> "$FAKE/closed"; echo "$*" >> "$FAKE/close-args" ;;
+  "pr list")
+    [ -f "$FAKE/list-fail" ] && { echo "HTTP 502" >&2; exit 1; }
+    cat "$FAKE/prs.json" ;;
+  "pr close")
+    [ -f "$FAKE/close-fail-$3" ] && { echo "HTTP 500" >&2; exit 1; }
+    echo "$3" >> "$FAKE/closed"; echo "$*" >> "$FAKE/close-args" ;;
   api*)
     old=$(echo "$2" | sed 's|.*/compare/||; s|\\.\\.\\..*||')
-    if [ -f "$FAKE/compare-$old" ]; then printf '{"status":"%s"}' "$(cat "$FAKE/compare-$old")"; else echo '{"status":"diverged"}'; fi ;;
+    if [ ! -f "$FAKE/compare-$old" ]; then echo '{"status":"diverged"}'; exit 0; fi
+    [ "$(cat "$FAKE/compare-$old")" = FAIL ] && { echo "HTTP 404: No common ancestor" >&2; exit 1; }
+    printf '{"status":"%s"}' "$(cat "$FAKE/compare-$old")" ;;
 esac
 `;
 
@@ -58,7 +71,8 @@ describeExecuted('close-stale-deploy-prs.sh', () => {
       env: { PATH: `${dir}:${process.env.PATH ?? ''}`, FAKE: dir, GITHUB_REPOSITORY: 'dono/repo' },
     });
     const closed = existsSync(join(dir, 'closed')) ? readFileSync(join(dir, 'closed'), 'utf8').trim().split('\n') : [];
-    return { status: result.status, closed, stdout: result.stdout };
+    const warnings = result.stdout.split('\n').filter((line) => line.startsWith('::warning::'));
+    return { status: result.status, closed, stdout: result.stdout, warnings };
   };
 
   it('fecha o PR de deploy de um commit anterior, com comentário e apagando a branch', () => {
@@ -85,8 +99,9 @@ describeExecuted('close-stale-deploy-prs.sh', () => {
   });
 
   it('NÃO fecha um PR do App fora de deploy/local-*', () => {
-    // O compare responderia "ahead" para essa branch: só o filtro do prefixo pode deixá-la aberta
-    expect(run([pr(101, 'release-aaaaaaa')], { 'release-aaaaaaa': 'ahead' }).closed).toEqual([]);
+    // Um nome que é um commit válido e para o qual o compare responderia "ahead": só o filtro do prefixo pode
+    // deixá-lo aberto (com `release-…`, a validação do commit também barraria, e o teste não isolaria esta trava)
+    expect(run([pr(101, 'aaaaaaa')], { aaaaaaa: 'ahead' }).closed).toEqual([]);
   });
 
   it.each([
@@ -109,5 +124,54 @@ describeExecuted('close-stale-deploy-prs.sh', () => {
     expect(result.status).toBe(0);
     expect(result.closed).toEqual([]);
     expect(result.stdout).toContain('Nenhum PR de deploy antigo');
+  });
+
+  it('NÃO fecha um PR cuja branch não tem um commit válido no nome (o <sha> entra na URL do compare)', () => {
+    // O compare responderia "ahead": só a validação do formato pode deixá-lo aberto
+    const result = run([pr(101, 'deploy/local-x/../y')], { 'x/../y': 'ahead' });
+    expect(result.status).toBe(0);
+    expect(result.closed).toEqual([]);
+    expect(result.warnings.join()).toContain('sem um commit válido');
+  });
+
+  describe('melhor esforço: uma falha vira aviso, nunca derruba o job', () => {
+    it('o compare falhando num PR: ele fica aberto, e os outros continuam sendo avaliados', () => {
+      const result = run([pr(99, 'deploy/local-aaaaaaa'), pr(101, 'deploy/local-bbbbbbb')], {
+        aaaaaaa: 'FAIL',
+        bbbbbbb: 'ahead',
+      });
+      expect(result.status).toBe(0);
+      expect(result.closed).toEqual(['101']);
+      expect(result.warnings.join()).toContain('#99');
+    });
+
+    it('o fechamento falhando num PR: avisa para fechar à mão, e segue para o próximo', () => {
+      writeFileSync(join(dir, 'close-fail-99'), '');
+      const result = run([pr(99, 'deploy/local-aaaaaaa'), pr(101, 'deploy/local-bbbbbbb')], {
+        aaaaaaa: 'ahead',
+        bbbbbbb: 'ahead',
+      });
+      expect(result.status).toBe(0);
+      expect(result.closed).toEqual(['101']);
+      expect(result.warnings.join()).toContain('feche à mão');
+    });
+
+    it('a listagem dos PRs falhando: nada é fechado, com aviso, e sai com 0', () => {
+      writeFileSync(join(dir, 'list-fail'), '');
+      const result = run([pr(99, 'deploy/local-aaaaaaa')], { aaaaaaa: 'ahead' });
+      expect(result.status).toBe(0);
+      expect(result.closed).toEqual([]);
+      expect(result.warnings.length).toBe(1);
+    });
+  });
+
+  it('o workflow chama o script com os argumentos na ordem certa (são posicionais)', () => {
+    const workflow = readFileSync(join(__dirname, '..', '..', '.github', 'workflows', 'publish-image.yml'), 'utf8');
+    const calls = workflow.split('\n').filter((line) => line.includes('close-stale-deploy-prs.sh'));
+    // A linha que executa (as outras são comentários)
+    const call = calls.map((line) => line.trim()).filter((line) => line.startsWith('bash '));
+    expect(call).toEqual([
+      'bash scripts/k8s/close-stale-deploy-prs.sh "$branch" "$GITHUB_SHA" "${pr_url##*/}" "app/${APP_SLUG}"',
+    ]);
   });
 });

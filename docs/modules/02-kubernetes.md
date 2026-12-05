@@ -703,6 +703,13 @@ Ao fim do `publish-image.yml`, o job `deploy-pr` troca os dois digests no `overl
   o job fecha os antigos (`scripts/k8s/close-stale-deploy-prs.sh`), com um comentário e a branch apagada. Três travas:
   só PRs do App com a branch `deploy/local-*`; só os de um commit **ancestral** do novo, perguntado à API `compare` do
   GitHub e não deduzido do número do PR (um "Re-run" de um publish antigo não fecha o mais novo); e nunca o próprio PR.
+  O nome da branch também precisa trazer um commit válido (7 a 40 hexadecimais), porque ele entra na URL do `compare`.
+- **A limpeza é de melhor esforço, e nunca derruba o deploy:** quando o script roda, o PR novo já foi aberto. Uma
+  falha ao listar, no `compare` ou ao fechar vira um aviso no resumo do run (`::warning::`), o PR em dúvida **fica
+  aberto** e os outros continuam sendo avaliados. A primeira versão tinha `set -e`, e um erro do `compare` derrubava o
+  script: o job ficava vermelho com o PR novo já aberto, e um Re-run caía no "PR já aberto" e nunca retomava a limpeza.
+  O defeito foi achado pela revisão por IA do PR #103, que foi mergeado antes de o comentário ser lido (problema 44).
+- **Primeiro run em produção** (o merge do #103): `Nenhum PR de deploy antigo aberto`, job verde, PR #104 aberto.
 
 **O primeiro deploy automático** (o código do PR #86, publicado e levado ao cluster pelo PR #87):
 
@@ -1171,6 +1178,7 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | 41 | **(2.6b)** A variável `DEPLOY_APP_CLIENT_ID` foi gravada com o texto do exemplo (`Iv23…`), e depois com o **App ID** (um número) | O comando de exemplo trazia o valor encurtado, e foi colado como estava; o App ID e o Client ID ficam lado a lado na página do App | Funciona: o GitHub aceita os dois como emissor do JWT do App, e o PR #87 saiu assim. A action recomenda o Client ID (`Iv23li…`, em *General* do App): trocar é um `gh variable set` (variável não é segredo: o `gh variable list` mostra o valor) |
 | 42 | **(2.6b)** Logo depois do merge do PR de deploy, a Application estava `Synced`/`Healthy`, e o cluster ainda rodava a imagem antiga | `Synced` compara com a revisão que o Argo CD **já viu**; o polling (~3 min) ainda não tinha encontrado o commit novo | Conferir `status.sync.revision` e o digest do Deployment, não o `Synced` (como reproduzir, passo 22). Dois minutos depois, o polling sincronizou sozinho |
 | 43 | **(2.6b)** O PR de deploy #101 entrou em conflito no `kustomization.yaml` do overlay | Dois PRs de deploy abertos ao mesmo tempo (o #99, da imagem do `cb40f78`, e o #101, do `3d8ef85`) trocam as mesmas duas linhas; o #99 foi mergeado depois que o #101 já existia | Resolvido ficando com o lado do #101, a imagem mais nova, conferida no log de cada publicação. Depois, o job `deploy-pr` fecha os PRs de deploy antigos ao abrir um novo (`close-stale-deploy-prs.sh`, testado com um `gh` falso; 6 mutações reprovando, entre elas fechar um PR humano, fechar o mais novo num Re-run e não apagar a branch) |
+| 44 | **(2.6b)** A primeira versão do `close-stale-deploy-prs.sh` prometia, no comentário, que um erro do `compare` deixaria o PR aberto; com `set -euo pipefail`, o erro **derrubava o script** | `set -e` encerra o script no primeiro comando com falha, inclusive dentro de `$(...)`. O job ficaria vermelho depois de o PR novo já ter sido aberto, e um Re-run nunca retomaria a limpeza (ele sai cedo no "PR já aberto"). O teste não pegou porque o `gh` falso nunca falhava. Achado pela revisão por IA do #103, mergeado 2 min depois do comentário, sem lê-lo | Sem `set -e`: cada comando que pode falhar é conferido, e a falha vira `::warning::`, deixa o PR em dúvida aberto e segue para o próximo; o script sempre sai com 0. O `gh` falso do teste passou a falhar em cada etapa (listar, `compare`, fechar). **Prova:** o script do #103 reprova 4 dos testes novos; 10 mutações reprovando (cada falha derrubando o script, sem validar o commit, os argumentos do workflow trocados e as travas originais). Uma mutação sobreviveu na primeira rodada: a validação nova do commit também barrava o caso do filtro de prefixo, e o teste foi trocado para isolar cada trava |
 
 ---
 
