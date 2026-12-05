@@ -697,6 +697,12 @@ Ao fim do `publish-image.yml`, o job `deploy-pr` troca os dois digests no `overl
   PR, para sempre.
 - **Sem PR de deploy para documentação:** o mesmo filtro ignora `docs/**` e `*.md`. Nada disso entra na imagem; a
   publicação geraria um digest novo para o mesmo código, e um PR de deploy que não muda nada.
+- **Um PR de deploy de cada vez:** dois merges de código seguidos abrem dois PRs de deploy, que mexem nas mesmas duas
+  linhas do overlay. Mergear o antigo depois que o novo foi aberto deixa o novo em **conflito** (aconteceu: o #99 e o
+  #101). E o antigo não tem nada que o novo não tenha: a imagem nova é de um commit posterior. Por isso, ao abrir um PR,
+  o job fecha os antigos (`scripts/k8s/close-stale-deploy-prs.sh`), com um comentário e a branch apagada. Três travas:
+  só PRs do App com a branch `deploy/local-*`; só os de um commit **ancestral** do novo, perguntado à API `compare` do
+  GitHub e não deduzido do número do PR (um "Re-run" de um publish antigo não fecha o mais novo); e nunca o próprio PR.
 
 **O primeiro deploy automático** (o código do PR #86, publicado e levado ao cluster pelo PR #87):
 
@@ -1164,6 +1170,7 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
 | 40 | **(2.6b)** A primeira versão do PR de deploy seria um loop infinito | O merge do PR de deploy é um push na `main`, que publicaria uma imagem nova (digest sempre novo), que abriria outro PR | `paths-ignore: k8s/overlays/**` no `publish-image.yml`, antes do primeiro run |
 | 41 | **(2.6b)** A variável `DEPLOY_APP_CLIENT_ID` foi gravada com o texto do exemplo (`Iv23…`), e depois com o **App ID** (um número) | O comando de exemplo trazia o valor encurtado, e foi colado como estava; o App ID e o Client ID ficam lado a lado na página do App | Funciona: o GitHub aceita os dois como emissor do JWT do App, e o PR #87 saiu assim. A action recomenda o Client ID (`Iv23li…`, em *General* do App): trocar é um `gh variable set` (variável não é segredo: o `gh variable list` mostra o valor) |
 | 42 | **(2.6b)** Logo depois do merge do PR de deploy, a Application estava `Synced`/`Healthy`, e o cluster ainda rodava a imagem antiga | `Synced` compara com a revisão que o Argo CD **já viu**; o polling (~3 min) ainda não tinha encontrado o commit novo | Conferir `status.sync.revision` e o digest do Deployment, não o `Synced` (como reproduzir, passo 22). Dois minutos depois, o polling sincronizou sozinho |
+| 43 | **(2.6b)** O PR de deploy #101 entrou em conflito no `kustomization.yaml` do overlay | Dois PRs de deploy abertos ao mesmo tempo (o #99, da imagem do `cb40f78`, e o #101, do `3d8ef85`) trocam as mesmas duas linhas; o #99 foi mergeado depois que o #101 já existia | Resolvido ficando com o lado do #101, a imagem mais nova, conferida no log de cada publicação. Depois, o job `deploy-pr` fecha os PRs de deploy antigos ao abrir um novo (`close-stale-deploy-prs.sh`, testado com um `gh` falso; 6 mutações reprovando, entre elas fechar um PR humano, fechar o mais novo num Re-run e não apagar a branch) |
 
 ---
 
@@ -1300,6 +1307,8 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   entrada até alguém subi-lo de novo.
 - **Um PR de deploy por merge que muda código:** o build não é reproduzível, e toda publicação gera um digest novo
   (documentação já não publica). Agrupar, ou o Image Updater no ambiente local, é o caminho se o volume incomodar.
+  Abertos ao mesmo tempo, o mais novo fecha os antigos; resta uma janela curta, entre o publish e o fechamento, em que
+  alguém ainda poderia mergear o antigo.
 - **Sem webhook:** o Argo CD descobre um commit novo por polling (~3 min, medido no primeiro deploy). Com um webhook
   do GitHub, seriam segundos; aqui o GitHub não alcança o cluster do kind.
 - **Jobs criados à mão ficam:** o `prune` só apaga o que o Argo CD aplicou; o Job de migração da 2.2 e as cargas do
@@ -1483,6 +1492,10 @@ Para apagar tudo: `kind delete cluster --name taskflow`. Num cluster novo, os Se
   administrador.
 - **"Como o pipeline atualiza a versão no Git sem entrar em loop?"** Um PR (por um GitHub App, porque o `GITHUB_TOKEN`
   não dispara workflows) e um filtro no gatilho da publicação: commits que só mudam o overlay não publicam imagem.
+- **"Dois PRs de deploy na fila. Qual vale?"** O mais novo: a imagem dele é de um commit posterior e já contém tudo o
+  que o antigo levaria. Mergear o antigo depois deixa o novo em conflito. Aqui, o PR novo fecha os antigos ao ser
+  aberto, mas só os do próprio App e só os de commits **ancestrais** do novo, perguntado ao Git (API `compare`), e não
+  deduzido da ordem: um Re-run de uma publicação antiga não pode fechar o deploy mais recente.
 - **"Você adotou componentes já instalados num GitOps. O que pode dar errado?"** Nomes diferentes (duplicação: resolvida
   com o mesmo release name) e campos imutáveis diferentes (o seletor do metrics-server: a sincronização falhou no meio e
   derrubou as métricas). Revisar o diff com sincronização manual antes de ligar o automático.
