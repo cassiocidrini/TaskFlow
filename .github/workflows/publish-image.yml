@@ -38,6 +38,9 @@ jobs:
     # Só a `main` publica, inclusive no disparo manual
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # O maior do repositório: um timeout no meio deixaria a publicação pela metade (a concurrency impede
+    # cancelamento, não timeout). Medido: 166 s em média, 188 s no máximo
+    timeout-minutes: 20
     # O que o job do PR de deploy precisa saber: os nomes e os digests publicados
     outputs:
       app: ${{ steps.names.outputs.app }}
@@ -192,6 +195,7 @@ jobs:
     needs: publish
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # O GITHUB_TOKEN deste job só lê: quem escreve é o token do App
     permissions:
       contents: read

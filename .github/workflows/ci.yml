@@ -15,12 +15,17 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Cinco jobs PARALELOS. Cada teste roda UMA vez. Todos obrigatórios na Branch Protection:
-# nenhum merge sem tudo verde.
+# Seis jobs PARALELOS. Cada teste roda UMA vez. Todos obrigatórios no Ruleset da `main`: nenhum merge sem tudo verde.
+#
+# Todo job tem `timeout-minutes`: ~5x o tempo máximo medido (15 runs), arredondado para cima, com piso de 5 min. Sem
+# ele, um job travado espera o padrão do GitHub, 6 HORAS (um `npm ci` que terminou e não saiu segurou um PR de deploy
+# por mais de 14 min, até ser cancelado à mão). A folga cobre o cache frio (npm, imagens do Testcontainers) e runner
+# lento; o workflow-timeouts.spec.ts exige o campo em todo job de todo workflow
 jobs:
   quality:
     name: Tipos, lint, unitários e build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -51,6 +56,7 @@ jobs:
   integration:
     name: Testes de integração (Testcontainers)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -66,6 +72,7 @@ jobs:
   e2e:
     name: Testes E2E (Testcontainers)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -83,6 +90,7 @@ jobs:
   streaming:
     name: Testes de streaming (Kafka + Postgres, Testcontainers)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -103,6 +111,7 @@ jobs:
   image:
     name: Imagem Docker (hadolint e smoke)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -135,6 +144,7 @@ jobs:
   manifests:
     name: Manifestos do Kubernetes (Kustomize e kubeconform)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Renderizar e validar os ambientes
