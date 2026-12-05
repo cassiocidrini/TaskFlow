@@ -378,6 +378,14 @@ reproduzir, **problemas reais encontrados** e onde o resultado vive no código. 
 
 ---
 
+## 🤝 Contribuindo
+
+O ciclo de uma mudança (branch, commits, os 8 checks obrigatórios, squash), qual suíte rodar para cada tipo de
+mudança e as regras que não se negociam estão no [`CONTRIBUTING.md`](CONTRIBUTING.md). Todo PR abre com o
+[template](.github/pull_request_template.md): contexto, o que muda, fora do escopo e como foi provado.
+
+---
+
 ## 📝 Licença
 
 Projeto de estudo e portfólio. Todos os direitos reservados (`UNLICENSED`).
