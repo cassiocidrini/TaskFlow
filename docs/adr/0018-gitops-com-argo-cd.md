@@ -87,6 +87,10 @@ que abriria outro PR de deploy, para sempre.
 
 ## Evidência
 
+- **Um PR de deploy de cada vez (05/12/2026):** dois PRs de deploy abertos juntos entraram em conflito (o #99 e o
+  #101: as mesmas linhas do overlay). Refinamento da mesma decisão, e não uma decisão nova: o job `deploy-pr` passou a
+  fechar os PRs de deploy antigos ao abrir um novo, só os do App e só os de commits ancestrais (a API `compare`).
+  [Módulo 02](../modules/02-kubernetes.md), problema 43.
 - `taskflow` `Synced`/`Healthy` na revisão da `origin/main`; `selfHeal` (escala desfeita, NetworkPolicy recriada em
   4 s); `prune` do Job antigo, no log do controller. [Módulo 02](../modules/02-kubernetes.md), "Resultados", 2.6b.
 - O primeiro deploy automático (PR #87, aberto pelo App): do merge ao cluster em ~3 min, quase todo de polling, com

@@ -248,10 +248,15 @@ jobs:
             -m "API: ${APP}@${APP_DIGEST}" -m "Migração: ${MIGRATE}@${MIGRATE_DIGEST}"
           git push origin "$branch"
 
-          gh pr create --base main --head "$branch" \
+          pr_url="$(gh pr create --base main --head "$branch" \
             --title "deploy(local): imagem do commit ${short}" \
             --body "Troca o digest do ambiente local para a imagem publicada do commit ${GITHUB_SHA} (testada pelo smoke e pelo Trivy, com proveniência atestada). Mergeado, o Argo CD aplica: a migração roda como hook antes da API nova. Aberto pelo job deploy-pr do publish-image.yml (Módulo 02, 2.6b).
 
           - API: \`${APP}@${APP_DIGEST}\`
-          - Migração: \`${MIGRATE}@${MIGRATE_DIGEST}\`"
+          - Migração: \`${MIGRATE}@${MIGRATE_DIGEST}\`")"
+
+          # Um PR de deploy de cada vez: este substitui os antigos ainda abertos (mexem nas mesmas linhas, e mergear um
+          # antigo deixaria este em conflito: o #99 e o #101). O script só fecha PRs do App, de commits ANTERIORES a
+          # este (a API compare), e nunca este
+          bash scripts/k8s/close-stale-deploy-prs.sh "$branch" "$GITHUB_SHA" "${pr_url##*/}" "app/${APP_SLUG}"
 

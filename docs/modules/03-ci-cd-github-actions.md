@@ -434,6 +434,7 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
            ghcr.io/cassiocidrini/taskflow-migrate:sha-<commit>
   4. atestados assinados (Sigstore), presos ao digest: proveniência SLSA das duas imagens e o SBOM (CycloneDX) da API
   5. job deploy-pr (2.6b): token de 1 h de um GitHub App → troca os dois digests em k8s/overlays/local → abre um PR
+     → fecha os PRs de deploy ANTIGOS ainda abertos (só do App, só de commits ancestrais: um de cada vez)
      (o merge dele não dispara este workflow: paths-ignore k8s/overlays/**, senão seria um loop;
       nem um commit só de documentação: paths-ignore docs/** e **/*.md)
 ```
