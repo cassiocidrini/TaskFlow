@@ -10,6 +10,17 @@
 groups:
   - name: taskflow-api
     rules:
+      # API fora, ou travada: o /metrics roda no mesmo processo, e a coleta falha junto. Os dois alertas abaixo não
+      # cobrem isso: sem requisição atendida não há erro nem latência para medir, e a ausência de dados não dispara nada
+      - alert: ApiDown
+        expr: up{job="taskflow"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'API sem coleta de métricas'
+          runbook: docs/modules/01-observabilidade.md
+
       # Taxa de erro 5xx acima de 1%, com tráfego de verdade (≥ 0,1 req/s): sem o piso, 1 erro em 3 requisições de
       # madrugada viraria alerta
       - alert: ApiHighErrorRate
