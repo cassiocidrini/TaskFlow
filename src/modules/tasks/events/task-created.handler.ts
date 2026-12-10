@@ -36,6 +36,8 @@ export class TaskCreatedHandler implements IEventHandler<TaskCreatedEvent> {
             // O prazo do expand/contract do Módulo 14.4 (a antiga `due_date` saiu na 14.4c)
             dueAt: event.due ? new Date(event.due.at) : null,
             dueTimezone: event.due?.timezone ?? null,
+            // A data do EVENTO, e não o `now()` do banco, que seria a hora em que a projeção rodou
+            createdAt: event.recordedAt,
           },
         ],
         skipDuplicates: true,

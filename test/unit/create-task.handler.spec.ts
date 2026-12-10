@@ -34,10 +34,11 @@ describe('CreateTaskHandler', () => {
   };
 
   const userId = 'user-dono';
+  const recordedAt = new Date('2026-01-15T12:00:00.123Z');
 
   beforeEach(async () => {
     // Arrange: mocks (por padrão, o usuário É dono do projeto)
-    eventStore = { append: jest.fn().mockResolvedValue(undefined) };
+    eventStore = { append: jest.fn().mockResolvedValue({ recordedAt }) };
     eventBus = { publish: jest.fn() };
     projects = { assertOwner: jest.fn().mockResolvedValue(undefined) };
     // Por padrão, nenhuma chave registrada; replay devolve a resposta guardada (a regra do 422 é testada no store)
@@ -140,6 +141,7 @@ describe('CreateTaskHandler', () => {
     expect(publishedEvent.taskId).toBe(taskId);
     expect(publishedEvent.projectId).toBe('p1');
     expect(publishedEvent.title).toBe('Minha tarefa');
+    expect(publishedEvent.recordedAt).toBe(recordedAt); // o instante que o Event Store gravou
   });
 
   it('deve gerar um taskId (UUID) único', async () => {
@@ -162,6 +164,7 @@ describe('CreateTaskHandler', () => {
     const ordem: string[] = [];
     eventStore.append.mockImplementation(async () => {
       ordem.push('append');
+      return { recordedAt };
     });
     eventBus.publish.mockImplementation(() => {
       ordem.push('publish');
@@ -249,8 +252,8 @@ describe('CreateTaskHandler', () => {
 
       const [stored] = eventStore.append.mock.calls[0];
       const published = eventBus.publish.mock.calls[0][0] as TaskCreatedEvent;
-      // toEqual compara só as propriedades (ignora o prototype da classe), então não precisa de spread
-      expect(published).toEqual(stored.payload);
+      // Só o instante da gravação sobra: ele é a coluna `created_at`, e não parte do payload
+      expect(published).toEqual({ ...stored.payload, recordedAt });
     });
   });
 
@@ -271,6 +274,7 @@ describe('CreateTaskHandler', () => {
       });
       eventStore.append.mockImplementation(async () => {
         ordem.push('append');
+        return { recordedAt };
       });
 
       await handler.execute(new CreateTaskCommand(userId, 'p1', 'Tarefa'));

@@ -40,7 +40,6 @@ export class ReportsController {
   @ApiParam({
     name: 'projectId',
     description: 'ID do projeto (UUID v4)',
-    example: 'bab4a090-6a9f-41eb-b3f6-b0302ee4cf87',
   })
   @ApiResponse({
     status: 200,
