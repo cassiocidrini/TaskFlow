@@ -324,7 +324,7 @@ trace: no Jaeger, *Search* → *Tags* `correlation.id=chamado-1234`.
 | Logs | terminal do `npm run start:dev` | Uma linha JSON por evento; `correlationId` e `trace_id` em cada uma |
 | Métricas cruas | http://localhost:9464/metrics | O texto que o Prometheus coleta |
 | Prometheus | http://localhost:9090/targets | Target `taskflow` deve estar **UP** |
-| Grafana | http://localhost:3001 (`admin` / `admin`) | *Dashboards* → pasta **TaskFlow** → **TaskFlow API** (provisionado) |
+| Grafana | http://localhost:3001 (`admin` / `admin`; num volume antigo vale a senha de quando ele foi criado, ver problema 28) | *Dashboards* → pasta **TaskFlow** → **TaskFlow API** (provisionado) |
 
 Consulta PromQL do **p95** usada no painel de latência:
 
@@ -351,7 +351,7 @@ grafana/
 
 As **regras de alerta** seguem a mesma ideia, do lado do Prometheus: `prometheus/alerts.yml`, revisadas em PR e
 testadas com `promtool test rules` no CI. Estão descritas no [Módulo 13.6d](13-mensageria-kafka.md#lag-painel-e-alertas-136d),
-inclusive as duas da API (`ApiHighErrorRate`: 5xx > 1% com tráfego mínimo, por 5 min; `ApiHighLatency`: p95 > 500 ms
+inclusive as três da API (`ApiDown`: sem coleta por 1 min; `ApiHighErrorRate`: 5xx > 1% com tráfego mínimo, por 5 min; `ApiHighLatency`: p95 > 500 ms
 por 5 min).
 
 | Decisão | Por quê |
@@ -361,13 +361,15 @@ por 5 min).
 | Montar só `provisioning/datasources` e `provisioning/dashboards` | Montar a pasta `provisioning/` inteira esconde as subpastas vazias da imagem (`plugins/`, `alerting/`), e o Grafana registra erro no boot |
 | Teste do JSON no CI ([`grafana-dashboard.spec.ts`](../../test/unit/grafana-dashboard.spec.ts)) | Garante que toda consulta usa uma métrica que algum processo expõe (lista conferida no `/metrics` de cada um) e todo painel aponta para um datasource provisionado. O "No data" do problema 8 vira teste vermelho, e não descoberta ao abrir o painel. Vale para todos os JSON da pasta, inclusive o de mensageria |
 
-### Os painéis (12)
+### Os painéis (16)
 
 | Linha | Painéis | Para responder |
 |---|---|---|
 | **Tráfego HTTP (RED)** | req/s por rota (404 aparece como "(sem rota)") · respostas por status · latência p50/p95/p99 · p95 por rota · % de 5xx | Quanto, quantos erros, quão rápido, e **qual endpoint** |
 | **Banco** | p95 das queries por operação · conexões do pool (em uso × ociosas × máximo) · requisições esperando conexão | O gargalo é o banco? |
 | **Runtime Node** | event loop delay p99 · utilização do event loop · heap usado · tempo em GC | O gargalo é o próprio processo (CPU, memória)? |
+| **Clientes** ([Módulo 14](14-api-para-web-e-apps.md)) | req/s por plataforma · req/s por versão do app | Quem usa a API, e em que versão? |
+| **Rollout** ([Módulo 14.7](14-api-para-web-e-apps.md)) | p95 da listagem por variante · taxa de erro por variante | A feature flag pode avançar? |
 
 As consultas usam `$__rate_interval`, e não `[1m]` fixo. O Grafana ajusta a janela ao zoom e ao intervalo de
 coleta (`timeInterval: 5s` no datasource).
@@ -403,7 +405,7 @@ Resultado na métrica, com a correção:
 | `GET /projects/3f2a…` **sem token** (401 do JWT) | `/projects/:projectId` |
 | `POST /auth/login` com senha errada (401) | `/auth/login` |
 | Rota inexistente (404) | *(ausente, como pede a semântica do OTel)* |
-| `/health/*` | *(fora da métrica)* |
+| `/health/*` e a coleta do `/metrics` | *(fora da métrica)* |
 
 **Cardinalidade:** cada combinação de labels é uma série no Prometheus. `http_route` tem ~15 valores; a URL teria
 um por UUID. O teste do dashboard também recusa agrupamento por `url`, `user_id` ou `correlation_id`.
@@ -587,6 +589,10 @@ Problemas **reais**, na ordem em que apareceram:
 | 23 | **(Módulo 14.1)** O `correlation.id` ficava no span `middleware - correlationIdMiddleware`, e não no span do request | Dentro de um middleware Express, o span ATIVO é o que o `instrumentation-express` cria para o próprio middleware. Estava documentado como peculiaridade (a busca por tag achava o trace), e veio à tona quando os atributos do cliente caíram no mesmo lugar | [`currentRequestSpan()`](../../src/common/telemetry/request-span.ts): o span do request vem do `rpcMetadata` que o `instrumentation-http` guarda no contexto (o mesmo do `RouteTelemetryGuard`). Teste unitário que reproduz o Express (span do middleware ativo dentro do do request); com o helper devolvendo o span ativo, ele falha |
 | 24 | **(OTel 3)** O `metricReader` singular saiu do `NodeSDK`, e o exporter Prometheus passou a escutar em `localhost` | Breaking changes da migração 2 → 3; nenhum teste rodava o `startTelemetry` real, e um `/metrics` sem métricas responde 200 (target `up`) | `metricReaders: [...]`, `host: '0.0.0.0'` mantido, e o `telemetry-export.spec.ts` (span no OTLP, métrica no `/metrics`, acesso pelo IP de rede), com as duas mutações conferidas |
 | 25 | Todo encerramento normal registrava `ERROR Health Check has failed!`, achado ao rodar o projeto inteiro localmente (10/12/2026) | O terminus registra ERROR em toda falha de check, e o 503 da drenagem era uma delas. Um ERROR a cada deploy ensina a ignorar o log | Durante a drenagem, o `ready()` responde o 503 direto, no mesmo formato e sem consultar o banco. Banco fora do ar continua como ERROR. **Mutações** (`health.spec.ts`): sem o desvio e sem o check do banco, cada uma reprova um teste |
+| 26 | A coleta do Prometheus contava como tráfego da API (10/12/2026): 0,2 req/s "(sem rota)" no painel e um trace por coleta no Jaeger | O servidor do `/metrics` é um `http` comum, e a instrumentação mede todos. Anulava o piso de 0,1 req/s do `ApiHighErrorRate`: sem cliente nenhum, a coleta sozinha já passava dele, e um erro isolado de madrugada dispararia o alerta | O `ignoreIncomingRequestHook` ignora também a porta de métricas, nos quatro processos. **Mutações** (`telemetry-export.spec.ts`): sem o filtro, e filtrando pelo caminho em vez da porta, o teste reprova |
+| 27 | Com a API derrubada por 90 s, nenhum alerta falava dela (10/12/2026) | Só o relay, os consumers e o Kafka tinham alerta de queda. Os da API medem respostas, e uma API morta não dá nenhuma: ausência de dados parece saúde | Alerta `ApiDown` (`up{job="taskflow"} == 0` por 1 min), com caso no `alerts.test.yml`. **Mutações:** sem a regra, e com um filtro que pega o relay, o teste reprova |
+| 28 | O Grafana recusou `admin`/`admin` | `GF_SECURITY_ADMIN_PASSWORD` só vale quando o volume é criado | `read -rsp 'Nova senha: ' G; printf %s "$G" \| docker exec -i taskflow-grafana grafana cli admin reset-admin-password --password-from-stdin` |
+| 29 | A linha `OpenTelemetry encerrado` não apareceu no desligamento com `LOG_PRETTY=true` | Não confirmada. Com JSON ela aparece; a suspeita é o `pino-pretty`, que escreve noutra thread e não teria tempo de terminar. Nenhum trace se perdeu | Sem mudança: o formato legível é proibido em produção |
 
 ---
 
@@ -638,6 +644,7 @@ A primeira versão funcionava, mas tinha atalhos que os blocos de correção seg
 - **Coleta de logs:** os logs saem em JSON no stdout, mas nenhum agregador os coleta localmente (ex.: Loki + Promtail no compose). Hoje se lê com `docker logs`/terminal.
 - **`correlationId` fora do HTTP:** um log emitido fora de uma requisição (boot, script) sai sem `correlationId`, e um evento gravado fora dela fica sem o campo no envelope.
 - **Alertas sem roteamento:** as regras existem e são testadas (Módulo 13.6d), mas sem Alertmanager: disparam em `/alerts` do Prometheus e ninguém é avisado fora dele. O próximo passo é o Alertmanager com roteamento por `severity` (critical → plantão, warning → canal), e silêncio durante deploy.
+- **Alvo removido da coleta:** os alertas de queda (`up == 0`) dependem de o processo estar no `prometheus.yml`. Se alguém tirar o job de lá, a série deixa de existir e o alerta se cala. A lista é fixa e revisada em PR; com descoberta automática de alvos, seria preciso um `absent()`.
 - **Jaeger v1:** as imagens do compose têm versão fixa (nunca `:latest`, para o ambiente de amanhã ser igual ao de hoje), mas o `jaegertracing/all-in-one:1.76.0` é a última linha do **v1**, já descontinuado. O próximo passo é migrar para o Jaeger v2 (`jaegertracing/jaeger`), que é construído sobre o OpenTelemetry Collector.
 - **Amostragem (*sampling*):** hoje 100% das requisições geram trace. Em produção com alto volume, amostra-se (ex.: 10%, ou 100% só das que têm erro) para controlar custo. Com a outbox, a decisão é tomada **na API** e vale para o relay e o consumer: o *flag* `sampled` viaja no `traceparent` gravado ([Módulo 13](13-mensageria-kafka.md)).
 

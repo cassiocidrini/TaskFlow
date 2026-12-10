@@ -826,6 +826,8 @@ no `/metrics` de cada um). Todas as 14 consultas foram rodadas no Prometheus com
 | `ConsumerDatabaseUnavailable` | Retries `infrastructure` por 2 min: o DLT não acusa banco fora (decisão da 13.5), este alerta sim | critical |
 | `ApiHighErrorRate` / `ApiHighLatency` | 5xx > 1% (com ≥ 0,1 req/s) / p95 > 500 ms, por 5 min | critical / warning |
 
+Hoje são 12: depois vieram 2 do rollout ([Módulo 14.7](14-api-para-web-e-apps.md)) e o `ApiDown` ([Módulo 01](01-observabilidade.md), problema 27).
+
 **Testados no CI com `promtool test rules`** ([`alerts.test.yml`](../../prometheus/alerts.test.yml), rodado por
 [`alert-rules.spec.ts`](../../test/integration/alert-rules.spec.ts) num container com a mesma versão do Prometheus do
 compose): séries sintéticas e, em cada instante, quais alertas disparam, com que labels e com **que texto**. Uma PromQL

@@ -63,11 +63,14 @@ export function startTelemetry({
     // processo sobe normalmente e só as métricas deixam de sair; o telemetry-export.spec.ts prova que saem
     metricReaders: [metricExporter],
     // Spans automáticos de HTTP, Express e PostgreSQL, sem alterar o código da aplicação.
-    // Probes (/health/*) ficam fora: sem span e sem métrica HTTP, para não distorcer latência e req/s.
+    // Probes (/health/*) e a coleta do Prometheus ficam fora: sem span e sem métrica HTTP, para não distorcer latência
+    // e req/s. A coleta é reconhecida pela PORTA, e não pelo caminho: o servidor do /metrics é um `http` comum, que a
+    // instrumentação mede como se fosse a API.
     instrumentations: [
       getNodeAutoInstrumentations({
         '@opentelemetry/instrumentation-http': {
-          ignoreIncomingRequestHook: (req) => isHealthCheck(req.url),
+          ignoreIncomingRequestHook: (req) =>
+            isHealthCheck(req.url) || req.socket.localPort === metricsPort,
         },
         // Query sem span pai não vira trace solto: o polling do relay (uma transação a cada 500 ms, mesmo com a
         // outbox vazia) geraria ~7 mil traces por hora sem informação. Na API, toda query de negócio já nasce

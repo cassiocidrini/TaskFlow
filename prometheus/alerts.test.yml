@@ -29,6 +29,29 @@ tests:
               summary: 'Evento mais antigo da outbox esperando há 3m 30s'
               runbook: docs/modules/13-mensageria-kafka.md#o-que-observar-no-relay
 
+  # API sem coleta desde o minuto 2: dispara no 3 (`for: 1m`). Os outros processos têm alertas próprios: um relay
+  # parado não pode virar "API fora"
+  - interval: 1m
+    input_series:
+      - series: 'up{job="taskflow", instance="host.docker.internal:9464"}'
+        values: '1 1 0 0 0'
+      - series: 'up{job="taskflow-relay", instance="host.docker.internal:9465"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ApiDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: taskflow
+              instance: host.docker.internal:9464
+            exp_annotations:
+              summary: 'API sem coleta de métricas'
+              runbook: docs/modules/01-observabilidade.md
+
   # Relay sem coleta desde o minuto 2: dispara no 3 (`for: 1m`)
   - interval: 1m
     input_series:
