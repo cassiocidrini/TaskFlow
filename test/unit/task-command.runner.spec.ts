@@ -140,6 +140,15 @@ describe('TaskCommandRunner (roteiro dos comandos de ciclo de vida)', () => {
       expect(eventBus.publish).not.toHaveBeenCalled();
     });
 
+    it('deve falhar, sem publicar, se o save devolver um TaskCreated (a tarefa só nasce no CreateTaskHandler)', async () => {
+      repository.save.mockResolvedValue([
+        { type: 'TaskCreated', data: { taskId: 't1', projectId: 'p1', title: 'Tarefa', priority: 'MEDIUM' } },
+      ]);
+
+      await expect(runner.run(target, (t) => t.assign('u1'))).rejects.toThrow('publicado pelo CreateTaskHandler');
+      expect(eventBus.publish).not.toHaveBeenCalled();
+    });
+
     it('deve devolver o estado resumido da tarefa após o comando', async () => {
       const snapshot = await runner.run(target, (t) => t.complete(new Date('2026-10-18T12:00:00.000Z')));
 
