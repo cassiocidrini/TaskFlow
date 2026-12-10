@@ -310,7 +310,8 @@ boot**. Se algo estiver errado, a aplicação **se recusa a subir**, listando to
 
 Outras decisões de configuração:
 - **Swagger desligado em produção:** a documentação interativa entregaria o mapa da API a quem quisesse atacar.
-- **`.env` no `.gitignore`**, com um `.env.example` documentado: segredo nunca vai para o repositório.
+- **`.env` no `.gitignore`**, com um `.env.example` documentado: segredo nunca vai para o repositório. O `npm run setup`
+  o cria com permissão `600`: só o dono lê e escreve.
 
 ---
 
@@ -347,6 +348,7 @@ Outras decisões de configuração:
 | 7 | `POST /auth/login` respondia `201 Created` | Padrão do NestJS para todo `POST`, mas o login não cria recurso | `@HttpCode(200)`, com Swagger e E2E ajustados |
 | 8 | Atrás do Envoy (Módulo 02, 2.5), um cliente recebia `429` pelo limite que **outro** gastou | Sem `trust proxy`, o `req.ip` era o do proxy para todos: um balde só | `TRUST_PROXY_HOPS` (1 no Kubernetes), com E2E dos dois lados e da falsificação, mais a NetworkPolicy fechando o acesso direto à API |
 | 9 | O E2E do caso `0` herdou o valor do caso `1` | As duas apps no mesmo arquivo: o Jest guarda o `AppModule` (e o `ConfigModule` já validado) em cache por arquivo; o `jest.resetModules()` duplicou as classes do `@nestjs/*` e quebrou a injeção | Um arquivo por configuração, com os auxiliares em `test/e2e/support/trust-proxy.ts` |
+| 10 | O `.env` nasceu legível por todos os usuários da máquina (permissão 664) | O `npm run setup` copiava o `.env.example`, e a cópia herda a permissão dele | `chmodSync('.env', 0o600)` logo depois da cópia. Conferido rodando o script numa pasta isolada: `.env` 600, `.env.example` 664. Só vale para quem criar o `.env` agora: um existente precisa de `chmod 600 .env` |
 
 ---
 

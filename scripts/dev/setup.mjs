@@ -14,7 +14,7 @@
  * arquivo novo no repositório. Falhar alto, com a mensagem real, é mais seguro.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 
 /** Executa um comando mostrando a saída; aborta o setup se ele falhar. */
 function run(step, command) {
@@ -48,6 +48,8 @@ if (existsSync('.env')) {
   console.log('[3/6] .env já existe (mantido)');
 } else {
   copyFileSync('.env.example', '.env');
+  // A cópia herda a permissão do exemplo (legível por todos), e o .env guarda segredos: só o dono lê e escreve
+  chmodSync('.env', 0o600);
   console.log('[3/6] .env criado a partir de .env.example');
 }
 

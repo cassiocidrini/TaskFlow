@@ -46,7 +46,12 @@ export interface AppendOptions {
 export interface AppendResult {
   version: number;
   metadata: EventMetadata[];
+  /** O `events.created_at` gravado. Ausente quando a lista era vazia: nada foi gravado, e um instante seria invenção. */
+  recordedAt?: Date;
 }
+
+/** Resultado da gravação de UM evento: sempre há um instante de gravação. */
+export type SingleAppendResult = AppendResult & { recordedAt: Date };
 
 /**
  * Outra requisição gravou no mesmo agregado depois que este comando o leu.
@@ -79,7 +84,7 @@ export class EventStoreService {
    * Concorrência otimista: grava o evento na versão `expectedVersion + 1`.
    *
    * @param expectedVersion versão do agregado que o chamador LEU (0 = agregado novo, sem eventos).
-   * @returns a nova versão do agregado e o envelope gravado.
+   * @returns a nova versão do agregado, o envelope gravado e o instante da gravação.
    * @throws ConcurrencyConflictError se outra gravação já ocupou essa versão
    *         (garantido pelo UNIQUE (aggregate_id, version) no banco — sem janela de corrida).
    */
@@ -88,8 +93,9 @@ export class EventStoreService {
     expectedVersion: number,
     context: AppendContext,
     options: AppendOptions = {},
-  ): Promise<AppendResult> {
-    return this.appendMany([event], expectedVersion, context, options);
+  ): Promise<SingleAppendResult> {
+    const result = await this.appendMany([event], expectedVersion, context, options);
+    return { ...result, recordedAt: result.recordedAt! }; // um evento na lista: o instante sempre existe
   }
 
   /**
@@ -110,7 +116,7 @@ export class EventStoreService {
    * O contexto de trace W3C ativo também é capturado aqui e vai para `outbox.trace_context`: a linha fica parada
    * no banco até o relay buscá-la, e sem isso o trace do `POST` terminaria no INSERT (ver `trace-context.ts`).
    *
-   * @returns a nova versão do agregado (expectedVersion se a lista estiver vazia) e os envelopes gravados.
+   * @returns a nova versão do agregado (expectedVersion se a lista estiver vazia), os envelopes e o instante da gravação.
    */
   async appendMany(
     events: readonly DomainEvent[],
@@ -197,7 +203,7 @@ export class EventStoreService {
       throw error;
     }
 
-    return { version: expectedVersion + events.length, metadata };
+    return { version: expectedVersion + events.length, metadata, recordedAt };
   }
 
   async loadEvents(aggregateId: string) {

@@ -249,7 +249,7 @@ As projeções (`@EventsHandler`) mantêm o `tasks_read` atualizado e rodam **de
 
 | Evento | Operação | Por que é idempotente |
 |---|---|---|
-| `TaskCreated` | `createMany({ skipDuplicates: true })` → `INSERT … ON CONFLICT DO NOTHING` | A 2ª entrega vira no-op, de forma atômica |
+| `TaskCreated` | `createMany({ skipDuplicates: true })` → `INSERT … ON CONFLICT DO NOTHING` | A 2ª entrega vira no-op, de forma atômica. A data de criação é a do evento, não a da projeção |
 | `TaskAssigned` / `StatusChanged` / `Completed` | `updateMany(… SET coluna = valor)` | Aplicar duas vezes dá o mesmo resultado |
 
 > **Evidência:** [`projections.spec.ts`](../../test/integration/projections.spec.ts) prova contra o PostgreSQL real
@@ -372,6 +372,7 @@ real para o time.
 | 8 | Migração do `status` para enum **apagaria os dados** | O Prisma gerou `DROP COLUMN` + `ADD COLUMN` | `--create-only` e SQL reescrito com `ALTER COLUMN … USING` |
 | 9 | Teste passava e o `tsc` falhava | `ts-jest` só transpila; o cast `JsonValue → TaskDomainEvent` era inválido | *Type guard* + um único `as unknown as`, documentado |
 | 10 | O Swagger do histórico prometia "quem mudou o quê", mas nenhum evento guardava o autor | O `userId` chegava ao handler e morria antes do Event Store | Envelope `metadata` com `actorId` explícito; eventos antigos expostos com `actorId: null` |
+| 11 | `tasks_read.created_at` não era a data do evento (diferença medida: 8 ms em média, 30 ms no máximo) | A projeção não informava a coluna, e valia o `now()` do banco: a hora em que a projeção rodou. Uma reconstrução da tabela daria a todas as tarefas a data da reconstrução | O Event Store devolve o instante gravado (`recordedAt`), e o `TaskCreatedEvent` o leva até a projeção. O payload gravado e o contrato do Kafka não mudam: o dado já é a coluna `events.created_at`. **Mutação:** sem o `createdAt` na projeção, reprovam um teste unitário, um de integração e um E2E. As linhas antigas ficam como estão |
 
 ---
 

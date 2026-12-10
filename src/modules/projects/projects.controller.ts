@@ -41,7 +41,7 @@ export class ProjectsController {
 
   @Get(':projectId')
   @ApiOperation({ summary: 'Detalhar projeto' })
-  @ApiParam({ name: 'projectId', description: 'ID do projeto (UUID v4)', example: 'bab4a090-6a9f-41eb-b3f6-b0302ee4cf87' })
+  @ApiParam({ name: 'projectId', description: 'ID do projeto (UUID v4)' })
   @ApiResponse({ status: 200, description: 'Projeto encontrado.', type: ProjectResponseDto })
   @ApiResponse({ status: 400, description: '`projectId` não é um UUID v4.' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido.' })

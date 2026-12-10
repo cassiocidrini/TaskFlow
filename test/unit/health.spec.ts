@@ -9,13 +9,16 @@
  *
  * A ordem real do `app.close()` (HTTP fecha antes do Prisma) é provada em `integration/graceful-shutdown.spec.ts`.
  */
-import { HealthIndicatorService } from '@nestjs/terminus';
+import { ConsoleLogger, ServiceUnavailableException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { HealthIndicatorService, TerminusModule } from '@nestjs/terminus';
 import type { ConfigService } from '@nestjs/config';
 import type { NextFunction, Request, Response } from 'express';
 import { registerTelemetryShutdown } from '../../src/common/lifecycle/telemetry-registry';
 import { TelemetryShutdownHook } from '../../src/common/lifecycle/telemetry-shutdown';
 import type { Env } from '../../src/config/env.schema';
 import { DatabaseHealthIndicator } from '../../src/health/database.health';
+import { HealthController } from '../../src/health/health.controller';
 import { DrainingConnectionMiddleware } from '../../src/health/draining-connection.middleware';
 import { ShutdownState } from '../../src/health/shutdown-state';
 import type { PrismaService } from '../../src/prisma/prisma.service';
@@ -64,6 +67,53 @@ describe('DatabaseHealthIndicator', () => {
     const result = await indicatorWith(queryRaw).pingCheck('database', 30);
 
     expect(result).toEqual({ database: { status: 'down' } });
+  });
+});
+
+describe('HealthController (readiness): o que vira ERROR no log', () => {
+  const readiness = async (draining: boolean, queryRaw: jest.Mock) => {
+    const module = await Test.createTestingModule({
+      imports: [TerminusModule.forRoot({ errorLogStyle: 'json' })], // o terminus real: é ele quem registra o ERROR
+      controllers: [HealthController],
+      providers: [
+        { provide: DatabaseHealthIndicator, useFactory: () => indicatorFor(queryRaw) },
+        { provide: ShutdownState, useValue: { isDraining: () => draining } },
+      ],
+    }).compile();
+    const error = jest.spyOn(ConsoleLogger.prototype, 'error').mockImplementation(() => undefined);
+    const failure = await Promise.resolve()
+      .then(() => module.get(HealthController).ready())
+      .then(
+        () => undefined,
+        (reason: unknown) => reason as ServiceUnavailableException,
+      );
+    return { failure, error };
+  };
+  const indicatorFor = (queryRaw: jest.Mock) =>
+    new DatabaseHealthIndicator({ $queryRaw: queryRaw } as unknown as PrismaService, new HealthIndicatorService());
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('drenando: 503 SEM ERROR no log (todo deploy normal passa por aqui)', async () => {
+    const { failure, error } = await readiness(true, jest.fn().mockResolvedValue([]));
+
+    expect(failure).toBeInstanceOf(ServiceUnavailableException);
+    expect(failure?.getResponse()).toEqual({
+      status: 'error',
+      info: {},
+      error: { shutdown: { status: 'down' } },
+      details: { shutdown: { status: 'down' } },
+    });
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('banco fora do ar: 503 COM ERROR no log', async () => {
+    const { failure, error } = await readiness(false, jest.fn().mockRejectedValue(new Error('recusado')));
+
+    expect(failure).toBeInstanceOf(ServiceUnavailableException);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Health Check has failed!'));
   });
 });
 

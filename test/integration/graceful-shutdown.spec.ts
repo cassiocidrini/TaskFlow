@@ -119,8 +119,7 @@ describe('Graceful shutdown (integração)', () => {
     expect(ready.headers.get('connection')).toBe('close');
     expect(await ready.json()).toMatchObject({
       status: 'error',
-      error: { shutdown: { status: 'down' } },
-      info: { database: { status: 'up' } }, // o banco está bem: quem tira a réplica é o encerramento
+      error: { shutdown: { status: 'down' } }, // só ele: quem tira a réplica é o encerramento, não o banco
     });
 
     await closing;

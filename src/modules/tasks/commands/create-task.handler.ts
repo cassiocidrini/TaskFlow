@@ -67,8 +67,9 @@ export class CreateTaskHandler implements ICommandHandler<CreateTaskCommand> {
       ...(command.due ? { due: { at: command.due.at.toISOString(), timezone: command.due.timezone } } : {}),
     };
 
+    let recordedAt: Date;
     try {
-      await this.eventStore.append(
+      ({ recordedAt } = await this.eventStore.append(
         {
           aggregateId: taskId,
           aggregateType: 'Task',
@@ -83,7 +84,7 @@ export class CreateTaskHandler implements ICommandHandler<CreateTaskCommand> {
           // A chave vai NA MESMA transação do evento: ou a tarefa existe e a chave está registrada, ou nenhuma
           alsoWrite: request ? this.idempotency.writes(request, { status: 201, body: { taskId } }) : undefined,
         },
-      );
+      ));
     } catch (error) {
       // Outra requisição com a MESMA chave gravou primeiro: a chave primária desfez esta transação inteira (a tarefa
       // daqui não existe). Busca de novo e devolve a resposta da vencedora. Consultar a tabela, e não interpretar o
@@ -97,7 +98,7 @@ export class CreateTaskHandler implements ICommandHandler<CreateTaskCommand> {
     }
 
     if (request) this.idempotency.count('created');
-    this.eventBus.publish(new TaskCreatedEvent(data));
+    this.eventBus.publish(new TaskCreatedEvent(data, recordedAt));
     return { taskId, replayed: false };
   }
 }

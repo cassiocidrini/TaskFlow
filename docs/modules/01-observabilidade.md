@@ -449,7 +449,8 @@ Outras decisões ([`health.controller.ts`](../../src/health/health.controller.ts
 - **Públicos, sem JWT:** probe não autentica. O guard fica nos controllers de negócio, não global.
 - **`@SkipThrottle()`:** o probe não pode tomar 429.
 - **Fora do log de acesso:** um probe a cada 5 s daria ~17 mil linhas/dia por réplica sem informação. A falha
-  continua no log (warn do indicador + erro do terminus em JSON).
+  do banco continua no log (warn do indicador + erro do terminus em JSON); o 503 da drenagem é esperado, e não gera
+  ERROR (problema 25).
 - **Sem detalhe de infraestrutura na resposta:** o indicador próprio ([`database.health.ts`](../../src/health/database.health.ts))
   devolve só `up`/`down`. O `PrismaHealthIndicator` pronto do terminus devolveria a mensagem crua do driver
   (`connect ECONNREFUSED 10.0.3.7:5432`) numa rota pública (OWASP A05).
@@ -585,6 +586,7 @@ Problemas **reais**, na ordem em que apareceram:
 | 22 | **(Módulo 13.6d)** O dashboard novo não aparecia no Grafana, e o da API estava com o título antigo | O bind mount do Docker aponta para a PASTA original (o inode), não para o caminho. A pasta `grafana/` foi recriada por um checkout de branch, e o container ficou preso à antiga, que não existia mais: 2.766 erros `failed to walk provisioned dashboards` no log, por um dia, sem nenhum sintoma visível (o Grafana seguia mostrando a cópia que tinha no banco) | `docker compose up -d --force-recreate grafana` (usuários e senha ficam no volume `grafana_data`). Lição: depois de trocar de branch com pastas montadas, recriar os containers; e um dashboard que "não muda" pede uma olhada no log do provisionamento |
 | 23 | **(Módulo 14.1)** O `correlation.id` ficava no span `middleware - correlationIdMiddleware`, e não no span do request | Dentro de um middleware Express, o span ATIVO é o que o `instrumentation-express` cria para o próprio middleware. Estava documentado como peculiaridade (a busca por tag achava o trace), e veio à tona quando os atributos do cliente caíram no mesmo lugar | [`currentRequestSpan()`](../../src/common/telemetry/request-span.ts): o span do request vem do `rpcMetadata` que o `instrumentation-http` guarda no contexto (o mesmo do `RouteTelemetryGuard`). Teste unitário que reproduz o Express (span do middleware ativo dentro do do request); com o helper devolvendo o span ativo, ele falha |
 | 24 | **(OTel 3)** O `metricReader` singular saiu do `NodeSDK`, e o exporter Prometheus passou a escutar em `localhost` | Breaking changes da migração 2 → 3; nenhum teste rodava o `startTelemetry` real, e um `/metrics` sem métricas responde 200 (target `up`) | `metricReaders: [...]`, `host: '0.0.0.0'` mantido, e o `telemetry-export.spec.ts` (span no OTLP, métrica no `/metrics`, acesso pelo IP de rede), com as duas mutações conferidas |
+| 25 | Todo encerramento normal registrava `ERROR Health Check has failed!`, achado ao rodar o projeto inteiro localmente (10/12/2026) | O terminus registra ERROR em toda falha de check, e o 503 da drenagem era uma delas. Um ERROR a cada deploy ensina a ignorar o log | Durante a drenagem, o `ready()` responde o 503 direto, no mesmo formato e sem consultar o banco. Banco fora do ar continua como ERROR. **Mutações** (`health.spec.ts`): sem o desvio e sem o check do banco, cada uma reprova um teste |
 
 ---
 
