@@ -27,7 +27,7 @@ genérica `senior-code-docs` — se ela estiver disponível, os princípios gera
    README e `docs/modules/`): Strategy com `new` e `DeadlinePriorityStrategy` sem uso; dual-write nas projeções
    (`EventBus` em memória; a outbox do Módulo 13.2 cobre só o Kafka); relay sem DLQ por decisão (mensagem
    ruim trava a fila; runbook no Módulo 13); redrive manual e por grupo inteiro;
-   throttler em memória; state do Terraform sem lock; Jaeger v1 descontinuado; o GitOps do cluster local
+   throttler em memória; Jaeger v1 descontinuado; o GitOps do cluster local
    com bootstrap manual (a instalação do Argo CD e as raízes em k8s/argocd/) e um PR de deploy por merge que muda código (documentação não publica) e sem webhook (polling de ~3 min), os Secrets criados à mão e o Postgres do cluster como root, com o
    namespace em `enforce: baseline`; no cluster, Kafka de um nó, push desligado (sem SQS) e workers sem probes nem
    observabilidade (backlog e lag invisíveis lá dentro, ADR-0014); sem TLS na borda, sem regra de saída (Egress) e rate

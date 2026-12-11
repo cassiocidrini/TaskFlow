@@ -550,7 +550,7 @@
       "type": "timeseries",
       "id": 12,
       "title": "Tentativas que falharam, por classe",
-      "description": "infrastructure = banco fora (nunca vai ao DLT; alerta ConsumerDatabaseUnavailable); unknown = 5 tentativas e DLT; permanent = DLT na hora.",
+      "description": "infrastructure = banco ou SQS fora (nunca vai ao DLT; alerta ConsumerInfrastructureUnavailable); unknown = 5 tentativas e DLT; permanent = DLT na hora.",
       "datasource": {
         "type": "prometheus",
         "uid": "taskflow-prometheus"
