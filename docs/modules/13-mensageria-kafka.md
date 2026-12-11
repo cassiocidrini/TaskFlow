@@ -820,7 +820,7 @@ no `/metrics` de cada um). Todas as 14 consultas foram rodadas no Prometheus com
 |---|---|---|
 | `OutboxStalled` | Pendente mais antiga > 60 s por 2 min (relay vivo, fila parada: Kafka fora, mensagem travada) | critical |
 | `RelayDown` / `ConsumerDown` | `up == 0` por 1 min (com o relay morto, a idade da outbox nem existe: o `OutboxStalled` não cobre) | critical |
-| `KafkaUnreachable` | `up{job="kafka"} == 0` por 1 min: broker (ou exporter) fora, lag e DLTs sem dados | critical |
+| `KafkaUnreachable` | `up{job="kafka"} == 0` por 1 min: broker (ou exporter) fora, lag e DLTs sem dados. Só se encerra após 2 min de normalidade (`keep_firing_for`) | critical |
 | `ConsumerLagHigh` | Lag do grupo > 100 por 5 min, só `notifications` e `reports` (grupos temporários de redrive e smoke ficam de fora) | warning |
 | `MessageDeadLettered` | Qualquer desvio ao DLT em 5 min, sem `for`: cada um é um efeito que não aconteceu | warning |
 | `ConsumerDatabaseUnavailable` | Retries `infrastructure` por 2 min: o DLT não acusa banco fora (decisão da 13.5), este alerta sim | critical |
@@ -1028,11 +1028,11 @@ Cada decisão estrutural do módulo tem um ADR, com as alternativas recusadas, o
 ```bash
 npm run streaming:up      # sobe o kafka (espera o healthcheck) e roda o kafka-init (cria os tópicos)
 npm run streaming:topics  # descreve os tópicos
-npm run streaming:down    # para e remove SÓ o container do kafka; o volume kafka_data (o log) continua
+npm run streaming:down    # para e remove o kafka e o kafka-exporter; o volume kafka_data (o log) continua
 ```
 
 `npm run dev` e os testes **não** sobem o Kafka: ele está no profile `streaming` do compose. Quem não está
-trabalhando com mensageria não paga ~300 MB de RAM nem os ~15 s de boot.
+trabalhando com mensageria não paga ~500 MB de RAM nem os ~15 s de boot.
 
 ### 2. As decisões do `docker-compose.yml`
 
@@ -1467,6 +1467,9 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | 37 | **(13.7)** Com o LocalStack pausado, o consumer ficou **pendurado** no envio ao SQS: nenhuma falha no log, transação aberta, partição parada | O `requestTimeout` do `@smithy/node-http-handler` (SDK v3 recente) só emite um **aviso** ao estourar, a menos que `throwOnRequestTimeout` esteja ligado. O teste unitário com porta fechada não pegava: conexão recusada falha na hora, conexão aceita e muda, não | `throwOnRequestTimeout: true` + `AbortSignal.timeout(3,5 s)` na chamada (o orçamento vale aconteça o que acontecer no SDK). Teste com um servidor TCP que aceita e não responde; com a correção desligada, ele estoura o tempo |
 | 38 | **(13.7)** O primeiro desenho usava o id da notificação como chave de idempotência do push | Esse id é gerado a cada tentativa: a transação desfeita leva o anterior junto, e duas tentativas viram dois pushes "diferentes" | `pushId` = `eventId` do evento de origem, o mesmo em toda reentrega do Kafka |
 | 39 | **(13.7)** O runtime `nodejs24.x` não é aceito pelo Terraform | O provider AWS travado no lock (5.100) é anterior a esse runtime e valida o valor contra a lista dele | `nodejs22.x` na Lambda (deployable com runtime próprio). Subir o provider para a 6.x fica como próximo passo, com o próprio PR |
+| 40 | **(execução guiada)** Com o Kafka ainda parado, o `KafkaUnreachable` se encerrou sozinho: o plantão receberia um "resolvido" falso | O alerta mede se o exporter responde, e ele respondeu UMA coleta com dados em memória (298 amostras, inclusive `kafka_brokers` = 1): `up` voltou a 1 por 5 s, e o `for` recomeçou | `keep_firing_for: 2m`, com caso de teste (coleta boa isolada no meio da queda). Trocar por `kafka_brokers` não resolveria: ele também vinha da memória |
+| 41 | **(execução guiada)** Mais de 8.300 linhas de erro em ~4 min de Kafka fora (relay 983, cada consumer ~3.660) | A librdkafka registra cada tentativa de reconexão, e o `toKafkaLogger` repassava todas | Aviso ou erro igual sai no máximo uma vez a cada 30 s por processo, com `repeated` (quantos foram omitidos e desde quando). O primeiro continua saindo na hora |
+| 42 | **(execução guiada)** O `kafka-exporter` reiniciou 7.562 vezes com o Kafka desligado | `restart: unless-stopped`, e o `streaming:down` removia só o Kafka | `restart: on-failure:5`, e o `streaming:down` remove os dois |
 
 ---
 

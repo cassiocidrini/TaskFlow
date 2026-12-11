@@ -92,6 +92,33 @@ tests:
               summary: 'Kafka (ou o kafka-exporter) sem coleta: lag e DLTs sem dados'
               runbook: docs/modules/13-mensageria-kafka.md#lag-painel-e-alertas-136d
 
+  # A queda com UMA coleta boa no meio (minuto 4): o alerta não se encerra. Só 2 min depois de o broker voltar de vez
+  # (minuto 6) ele para
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kafka", instance="kafka-exporter:9308"}'
+        values: '1 0 0 0 1 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaUnreachable
+        exp_alerts: &kafkaUnreachable
+          - exp_labels:
+              severity: critical
+              job: kafka
+              instance: kafka-exporter:9308
+            exp_annotations:
+              summary: 'Kafka (ou o kafka-exporter) sem coleta: lag e DLTs sem dados'
+              runbook: docs/modules/13-mensageria-kafka.md#lag-painel-e-alertas-136d
+      - eval_time: 5m
+        alertname: KafkaUnreachable
+        exp_alerts: *kafkaUnreachable
+      - eval_time: 7m
+        alertname: KafkaUnreachable
+        exp_alerts: *kafkaUnreachable
+      - eval_time: 9m
+        alertname: KafkaUnreachable
+        exp_alerts: []
+
   # Lag do reports somando as partições (> 100 a partir do minuto 2, `for: 5m` → dispara no 7). O grupo do smoke
   # test, com lag maior, NÃO alerta: o filtro deixa só os grupos do sistema
   - interval: 1m

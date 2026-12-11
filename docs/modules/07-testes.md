@@ -16,7 +16,7 @@ Escrever **testes de verdade**: não só o caminho feliz, mas as **propriedades*
 
 | Nível | Testes | Infraestrutura | O que prova |
 |---|---:|---|---|
-| **Unitários** | 488 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish`, contrato de integração, regras dos consumers, feature flags, versão mínima, e as guardas de configuração: manifestos do Kubernetes, workflows do CI (scripts executados de verdade), imagens fixadas, exceções de vulnerabilidade |
+| **Unitários** | 492 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish`, contrato de integração, regras dos consumers, feature flags, versão mínima, e as guardas de configuração: manifestos do Kubernetes, workflows do CI (scripts executados de verdade), imagens fixadas, exceções de vulnerabilidade |
 | **Integração** | 98 | **PostgreSQL real** (Testcontainers), `promtool` | Concorrência otimista, atomicidade de `events` + `outbox`, envelope de metadados, idempotência das projeções e dos consumers, ordem do graceful shutdown, replay, *upcaster*, a migração do `DROP`, regras de alerta disparando |
 | **E2E** | 83 | HTTP + PostgreSQL real | 401/400/404/409/422/426, anti-IDOR, ciclo de vida, histórico com autor, paginação, `X-Correlation-Id`, `X-Platform`/`X-App-Version`, `Idempotency-Key`, feature flags, `TRUST_PROXY_HOPS`, health checks |
 | **Streaming** | 13 | **Kafka + PostgreSQL reais** | Outbox → relay → tópico → consumer: chave, ordem, um trace só, DLT, redrive, dois grupos no mesmo tópico |
@@ -42,7 +42,7 @@ entre teste como cerimônia e teste como **garantia**.
 
 | | Unitário | Integração | E2E |
 |---|---|---|---|
-| Velocidade | ~5 s para os 488 | ~2 min | ~1,5 min |
+| Velocidade | ~5 s para os 492 | ~2 min | ~1,5 min |
 | Quando rodar | O tempo todo | Ao mexer em banco, Event Store, projeção | Ao mexer em controller, guard, módulo |
 | Pega | Regra errada, decisão errada | SQL, constraint, tipo de coluna, `ON CONFLICT` | Guard esquecido, módulo não importado, migração × código |
 
@@ -348,7 +348,7 @@ e é por isso que a mutação acima foi conferida: o teste precisa ser visto fal
 | Primeira versão deste módulo | 13 | 8 | 12 + 1 `todo` |
 | Antes do Módulo 13 | 166 | 27 | 38 |
 | Fim do Módulo 13 (24/11/2026) | 272 | 71 | 49 |
-| **Hoje** (10/12/2026) | **488** | **98** | **83** |
+| **Hoje** (11/12/2026) | **492** | **98** | **83** |
 
 Mais **13 testes de streaming** (Kafka real), em ~75 s com as imagens em cache (o do DLT indisponível espera um
 timeout real de 10 s do produtor). O crescimento depois do Módulo 13 veio do Módulo 14 (versão mínima, idempotência,

@@ -137,6 +137,9 @@ groups:
       - alert: KafkaUnreachable
         expr: up{job="kafka"} == 0
         for: 1m
+        # Com o broker fora, o exporter às vezes responde UMA coleta com dados em memória (visto ao vivo): sem isto, ela
+        # encerrava o alerta no meio da queda e recomeçava o `for`
+        keep_firing_for: 2m
         labels:
           severity: critical
         annotations:
