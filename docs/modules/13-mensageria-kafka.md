@@ -823,7 +823,7 @@ no `/metrics` de cada um). Todas as 14 consultas foram rodadas no Prometheus com
 | `KafkaUnreachable` | `up{job="kafka"} == 0` por 1 min: broker (ou exporter) fora, lag e DLTs sem dados. Só se encerra após 2 min de normalidade (`keep_firing_for`) | critical |
 | `ConsumerLagHigh` | Lag do grupo > 100 por 5 min, só `notifications` e `reports` (grupos temporários de redrive e smoke ficam de fora) | warning |
 | `MessageDeadLettered` | Qualquer desvio ao DLT em 5 min, sem `for`: cada um é um efeito que não aconteceu | warning |
-| `ConsumerDatabaseUnavailable` | Retries `infrastructure` por 2 min: o DLT não acusa banco fora (decisão da 13.5), este alerta sim | critical |
+| `ConsumerInfrastructureUnavailable` | Retries `infrastructure` por 2 min: o DLT não acusa banco ou fila SQS fora (decisão da 13.5), este alerta sim | critical |
 | `ApiHighErrorRate` / `ApiHighLatency` | 5xx > 1% (com ≥ 0,1 req/s) / p95 > 500 ms, por 5 min | critical / warning |
 
 Hoje são 12: depois vieram 2 do rollout ([Módulo 14.7](14-api-para-web-e-apps.md)) e o `ApiDown` ([Módulo 01](01-observabilidade.md), problema 27).
@@ -840,7 +840,7 @@ alerta, esperado × obtido) na mensagem.
    **0** ao subir, e o `alerts.test.yml` tem um caso que documenta a armadilha. Provado ao vivo: com os consumers
    recém-subidos, a 1ª *poison pill* disparou o `MessageDeadLettered` dos dois grupos.
 2. **Janela de `rate()` curta demais.** No Prometheus 3 a janela é aberta à esquerda: com coleta de 1 min, `[1m]` tem
-   UMA amostra, e `rate()` precisa de duas. O `ConsumerDatabaseUnavailable` foi escrito com `[1m]` e **não disparava**
+   UMA amostra, e `rate()` precisa de duas. O `ConsumerInfrastructureUnavailable` foi escrito com `[1m]` e **não disparava**
    no teste. Funcionaria hoje (coleta de 5 s), mas morreria calado com uma coleta de 30 s ou 60 s, comum em produção.
    Virou `[2m]` (regra prática: janela ≥ 4× o intervalo de coleta).
 3. **O p95 do processamento era inventado.** O histograma `kafka_consumer_processing_duration` (13.4) medido em
@@ -1460,7 +1460,7 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | 30 | **(13.6c)** No primeiro teste do redrive, a mensagem envenenada também saiu como `exhausted` | O "bug" simulado no handler derrubava TODO `TaskAssigned` antes da validação do contrato: a envenenada nem chegava a ser classificada como `permanent` | Bug restrito à tarefa do cenário. Lição de teste: a falha simulada não pode mascarar a classificação que o teste quer verificar |
 | 31 | **(13.6d)** O p95 do tempo de processamento dos consumers era inventado | O histograma, em segundos, usava os buckets padrão do OTel, pensados para ms: tudo caía em "até 5 s" (visto no `/metrics`: `le=5 → 1` para 0,6 ms) | Buckets em segundos declarados com `advice.explicitBucketBoundaries`. Vale para qualquer histograma customizado: conferir os `le` antes de confiar num percentil |
 | 32 | **(13.6d)** O 1º desvio ao DLT depois de o consumer subir não dispararia o alerta | Contador que nasce já valendo 1 não tem amostra anterior, e `increase()` devolve 0 | Séries de alerta publicadas com 0 na subida do runner; caso no `alerts.test.yml` documentando a armadilha; provado ao vivo |
-| 33 | **(13.6d)** `ConsumerDatabaseUnavailable` não disparava no teste | No Prometheus 3 a janela é aberta à esquerda: `rate(...[1m])` com uma amostra por minuto tem uma amostra só | `[2m]`; regra prática: janela ≥ 4× o intervalo de coleta. O teste pegou um alerta que, em produção com coleta de 60 s, morreria calado |
+| 33 | **(13.6d)** `ConsumerInfrastructureUnavailable` não disparava no teste | No Prometheus 3 a janela é aberta à esquerda: `rate(...[1m])` com uma amostra por minuto tem uma amostra só | `[2m]`; regra prática: janela ≥ 4× o intervalo de coleta. O teste pegou um alerta que, em produção com coleta de 60 s, morreria calado |
 | 34 | **(13.6d)** O primeiro teste das regras falhava em todos os alertas que disparavam | O `promtool` compara também as anotações, e o teste não as declarava | `exp_annotations` em cada caso: o texto que o plantão lê também é testado |
 | 35 | **(13.6d)** Com o Kafka fora, o lag sumia do painel e o `ConsumerLagHigh` ficava cego; o único sinal era o `OutboxStalled`, 3,5 min depois | A coleta do exporter falha com o broker parado (`up{job="kafka"} = 0`, observado), e sem dados nenhuma regra de lag avalia | Alerta `KafkaUnreachable` (`up{job="kafka"} == 0` por 1 min), com caso de teste |
 | 36 | **(13.6d)** O alerta do DLT dizia "1.0029457627118645 mensagem(ns)" | `increase()` extrapola a janela e devolve número quebrado | `printf "%.0f"` na anotação. Achado lendo o alerta ao vivo, não no teste (as séries sintéticas davam 1 exato) |
@@ -1470,6 +1470,8 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | 40 | **(execução guiada)** Com o Kafka ainda parado, o `KafkaUnreachable` se encerrou sozinho: o plantão receberia um "resolvido" falso | O alerta mede se o exporter responde, e ele respondeu UMA coleta com dados em memória (298 amostras, inclusive `kafka_brokers` = 1): `up` voltou a 1 por 5 s, e o `for` recomeçou | `keep_firing_for: 2m`, com caso de teste (coleta boa isolada no meio da queda). Trocar por `kafka_brokers` não resolveria: ele também vinha da memória |
 | 41 | **(execução guiada)** Mais de 8.300 linhas de erro em ~4 min de Kafka fora (relay 983, cada consumer ~3.660) | A librdkafka registra cada tentativa de reconexão, e o `toKafkaLogger` repassava todas | Aviso ou erro igual sai no máximo uma vez a cada 30 s por processo, com `repeated` (quantos foram omitidos e desde quando). O primeiro continua saindo na hora |
 | 42 | **(execução guiada)** O `kafka-exporter` reiniciou 7.562 vezes com o Kafka desligado | `restart: unless-stopped`, e o `streaming:down` removia só o Kafka | `restart: on-failure:5`, e o `streaming:down` remove os dois |
+| 43 | **(execução guiada)** Com o SQS fora, o alerta dizia "banco indisponível" (e o banco estava bem) | O `ConsumerDatabaseUnavailable` é da 13.6d; a 13.7 passou a classificar também a falha do SQS como `infrastructure` | Renomeado para `ConsumerInfrastructureUnavailable`, com o texto citando banco ou fila |
+| 44 | **(execução guiada)** 12 tentativas "fracassadas" de enviar ao SQS geraram 25 pedidos na fila | O LocalStack estava congelado (`docker pause`), não desligado: os 24 envios que estouraram o tempo (2 por tentativa) esperavam na conexão e chegaram quando ele voltou. Timeout quer dizer "não sei", não "falhou" | Nenhuma mudança: a idempotência da Lambda descartou 24, e saiu **um** push. É a prova ao vivo de que ela é necessária |
 
 ---
 

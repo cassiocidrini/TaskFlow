@@ -183,16 +183,16 @@ tests:
         values: '0 0 4 8 12 16 20'
     alert_rule_test:
       - eval_time: 3m
-        alertname: ConsumerDatabaseUnavailable
+        alertname: ConsumerInfrastructureUnavailable
         exp_alerts: []
       - eval_time: 5m
-        alertname: ConsumerDatabaseUnavailable
+        alertname: ConsumerInfrastructureUnavailable
         exp_alerts:
           - exp_labels:
               severity: critical
               consumer_group: notifications
             exp_annotations:
-              summary: 'Grupo notifications tentando de novo por banco indisponível'
+              summary: 'Grupo notifications tentando de novo: banco ou fila SQS indisponível (o log do consumer diz qual)'
               runbook: docs/modules/13-mensageria-kafka.md#retry-e-dead-letter-topic-135
 
   # API: 2% de 5xx com 100 req/min dispara depois de 5 min; 2 req/min com metade de erro NÃO (abaixo do piso)

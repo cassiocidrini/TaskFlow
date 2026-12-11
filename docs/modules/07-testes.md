@@ -292,7 +292,7 @@ de propósito:
 | `notifications` aceitando replay (13.6b) | Streaming "reconstrução do reports" | Notifica a atribuição de uma tarefa anterior à outbox. Na 1ª versão do teste, esta mutação **sobreviveu** (problema 16) |
 | Tirar o filtro de `redrive-group` do runner (13.6c) | Streaming "redrive" | O `reports` processa a mensagem reenviada ao `notifications` |
 | Tirar a consulta a `dlt_redrives` do redrive (13.6c) | Streaming "redrive" | A 2ª execução republica de novo, e só então falha na PK |
-| Voltar a janela do `ConsumerDatabaseUnavailable` para `[1m]` (13.6d) | Integração "test rules" | O alerta deixa de disparar; o `promtool` diz qual e em que instante |
+| Voltar a janela do `ConsumerInfrastructureUnavailable` para `[1m]` (13.6d) | Integração "test rules" | O alerta deixa de disparar; o `promtool` diz qual e em que instante |
 | Nome de métrica errado no painel de mensageria (13.6d) | Unitário do dashboard | "No data" virando teste vermelho, como no painel da API |
 | Commitar o offset mesmo sem o ack do DLT (13.5) | Streaming "DLT indisponível" | A mensagem de trás fura a fila. Na 1ª versão do teste, esta mutação **sobreviveu** (problema 14) |
 

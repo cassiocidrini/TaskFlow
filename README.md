@@ -301,7 +301,6 @@ Escolhas conscientes de escopo, com o próximo passo de cada uma:
 - **Eventos antigos sem autor:** eventos gravados antes do envelope de metadados aparecem no histórico com `actorId: null`; o autor não é inferido. O metadata ainda não chega ao `EventBus` nem às projeções.
 - **Imagem Docker:** testada em todo PR e publicada no GHCR a cada merge (com proveniência e SBOM atestados), rodando no cluster local (kind) do Módulo 02 (concluído): a API sobe com o Postgres e a migração no cluster e troca de versão sob carga sem perder requisição (medido); o Kafka, o relay e os consumers também rodam lá (com o broker fora do ar, nenhum evento perdido); a entrada é pela Gateway API (Envoy Gateway), com escala automática, PodDisruptionBudget e NetworkPolicy, mas ainda sem TLS na borda, sem observabilidade dentro do cluster; o deploy é GitOps (Argo CD seguindo a `main`, e um PR de deploy aberto a cada imagem nova: do merge ao cluster em ~3 min, sem `kubectl`, medido).
 - **Rate limit em memória:** não é compartilhado entre réplicas (em produção, usaria Redis).
-- **Terraform sem lock do state:** o backend S3 não tem `use_lockfile`; dois `apply` simultâneos poderiam corromper o state.
 - **Strategy de prioridade incompleto:** a estratégia é instanciada no handler (não injetada) e a `DeadlinePriorityStrategy` não é usada.
 
 ---

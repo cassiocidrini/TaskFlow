@@ -13,9 +13,8 @@
 # =============================================================================
 
 terraform {
-  # Mínimo que suporta a sintaxe usada aqui. ATENÇÃO: o lock nativo do state no S3 (`use_lockfile`) exige
-  # >= 1.10 — subir este valor faz parte da correção do lock (ver backend.tf).
-  required_version = ">= 1.5.0"
+  # Mínimo do lock nativo do state no S3 (`use_lockfile`, backend.tf)
+  required_version = ">= 1.10.0"
 
   required_providers {
     aws = {

@@ -5,11 +5,7 @@
 # o Terraform não sabe o que já existe. Guardá-lo num backend remoto (S3), e não na máquina de alguém, serve para:
 #   1. COMPARTILHAR — todo mundo (e o CI) trabalha sobre o mesmo state;
 #   2. GUARDAR com segurança — o state pode conter segredos e não deve ir para o Git (ver .gitignore);
-#   3. TRAVAR (lock) — impedir dois `apply` simultâneos, que corromperiam o state.
-#
-# ⚠️ LIMITAÇÃO CONHECIDA: o item 3 NÃO está configurado. Falta `use_lockfile = true` (lock nativo do S3, que
-#    substituiu a antiga tabela DynamoDB `dynamodb_table`) e, junto, `required_version = ">= 1.10.0"` no main.tf.
-#    Hoje este backend compartilha e guarda o state, mas não impede corridas. Ver Módulo 09.
+#   3. TRAVAR (lock) — impedir dois `apply` simultâneos, que corromperiam o state (`use_lockfile`, abaixo).
 #
 # O bucket do state é criado ANTES do `terraform init` pelo `npm run aws:up` (scripts/dev/localstack.mjs): o
 # Terraform não pode criar o lugar onde guardará o próprio state.
@@ -19,6 +15,10 @@ terraform {
     bucket = "taskflow-terraform-state"
     key    = "taskflow/terraform.tfstate"
     region = "us-east-1"
+
+    # Lock nativo do S3: enquanto um comando roda, existe um `taskflow/terraform.tfstate.tflock` no bucket, e o
+    # segundo falha com "Error acquiring the state lock". Substituiu a antiga tabela DynamoDB (`dynamodb_table`)
+    use_lockfile = true
 
     # O backend NÃO herda nada do bloco `provider "aws"`: endpoint, credenciais e flags `skip_*` precisam ser
     # repetidos aqui. Esquecer isso gerava `InvalidClientTokenId` (problema nº 4 do Módulo 09).

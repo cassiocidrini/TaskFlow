@@ -171,14 +171,15 @@ groups:
           summary: '{{ $value | printf "%.0f" }} mensagem(ns) do grupo {{ $labels.consumer_group }} desviada(s) para o DLT'
           runbook: docs/modules/13-mensageria-kafka.md#redrive-do-dlt-136c
 
-      # Banco fora não manda nada ao DLT (decisão da 13.5): a partição fica tentando. Este é o alerta dessa situação.
+      # Banco ou fila SQS fora não manda nada ao DLT (13.5 e 13.7): a partição fica tentando. Este é o alerta dessa
+      # situação. O nome antigo (ConsumerDatabaseUnavailable) culpava o banco numa queda do SQS
       # Janela de 2m, e não 1m: no Prometheus 3 a janela é aberta à esquerda, e com coleta de 1 min um `[1m]` tem UMA
       # amostra, e `rate()` precisa de duas: o alerta morreria calado (achado pelo teste; regra: janela ≥ 4× a coleta)
-      - alert: ConsumerDatabaseUnavailable
+      - alert: ConsumerInfrastructureUnavailable
         expr: sum by (consumer_group) (rate(kafka_consumer_retries_total{error_class="infrastructure"}[2m])) > 0
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: 'Grupo {{ $labels.consumer_group }} tentando de novo por banco indisponível'
+          summary: 'Grupo {{ $labels.consumer_group }} tentando de novo: banco ou fila SQS indisponível (o log do consumer diz qual)'
           runbook: docs/modules/13-mensageria-kafka.md#retry-e-dead-letter-topic-135
