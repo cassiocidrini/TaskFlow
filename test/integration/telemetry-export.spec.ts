@@ -11,10 +11,11 @@
  *   3. o `/metrics` responde pelo IP da interface de rede, e não só pelo loopback: dentro de um container, o
  *      Prometheus chega por esse IP. O OTel 3 mudou o padrão do exporter para `localhost`; o nosso `host: '0.0.0.0'`
  *      explícito é o que mantém a coleta funcionando;
- *   4. a coleta do `/metrics` NÃO conta como tráfego da API (problema 26 do Módulo 01), mas uma requisição à API conta.
+ *   4. a coleta do `/metrics` NÃO conta como tráfego da API (problema 26 do Módulo 01), mas uma requisição à API conta;
+ *   5. a latência HTTP usa as faixas do projeto, e não as padrão do OTel (problema 30 do Módulo 01).
  *
  * Mutações conferidas na migração: com o `metricReader` singular (removido no OTel 3), o item 2 falha; com
- * `host: 'localhost'`, o item 3 falha. Sem o filtro da porta de métricas (ou filtrando pelo caminho), o 4 falha.
+ * `host: 'localhost'`, o item 3 falha. Sem o filtro da porta de métricas (ou filtrando pelo caminho), o 4 falha. Sem a `views`, o 5 falha.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
@@ -121,6 +122,21 @@ describe('telemetria exportada pelo startTelemetry real (processo filho)', () =>
       return counts.length > 0 ? counts.reduce((sum, match) => sum + Number(match[1]), 0) : undefined;
     });
     expect(measured).toBe(1);
+  });
+
+  it('a latência HTTP tem faixas estreitas entre 100 e 500 ms, com borda no limite do alerta (0,5 s)', async () => {
+    const boundaries = await eventually(async () => {
+      const text = await (await fetch(`http://127.0.0.1:${metricsPort}/metrics`)).text();
+      const found = [...text.matchAll(/^http_server_request_duration_bucket\{.*le="([\d.]+)"/gm)].map((m) => Number(m[1]));
+      return found.length > 0 ? found : undefined;
+    });
+    const between = boundaries.filter((b) => b >= 0.1 && b <= 0.5);
+
+    // 0,5 presente: com ele na borda, o `ApiHighLatency` (p95 > 0,5) é exato
+    expect(between).toContain(0.5);
+    // Nenhuma faixa mais larga que 100 ms: é o teto do erro do percentil nessa região
+    const widths = between.slice(1).map((b, i) => b - between[i]);
+    expect(Math.max(...widths)).toBeLessThanOrEqual(0.1 + 1e-9);
   });
 
   const ip = externalIPv4();

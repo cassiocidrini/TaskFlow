@@ -45,7 +45,7 @@ genérica `senior-code-docs` — se ela estiver disponível, os princípios gera
   `tasks/dto/task.responses.ts`. Handler novo que devolve interface → adicione a classe correspondente lá.
 - `tasks.controller.ts` já tem blocos prontos — reutilize: `ProjectIdParam()`, `TaskIdParam()`, `CommonTaskErrors()`
   (400/401/404), `LifecycleConflict()` (409), e o pipe `UUID_V4`.
-- Status deste projeto: POST = 201 (inclusive login); 400 = `ValidationPipe`/`ParseUUIDPipe`; 401 = `JwtAuthGuard`;
+- Status deste projeto: POST = 201, exceto login e concluir tarefa (200: nada é criado); 400 = `ValidationPipe`/`ParseUUIDPipe`; 401 = `JwtAuthGuard`;
   404 = projeto/tarefa inexistente OU de outro usuário; 409 = `ConflictException`/`ConcurrencyConflictError`/regra do
   ciclo de vida; 429 = só em register (3/min) e login (5/min), que têm `@Throttle` próprio.
 - DTOs: `@ApiProperty`/`@ApiPropertyOptional` com `description` + `example`, repetindo os limites do class-validator.
