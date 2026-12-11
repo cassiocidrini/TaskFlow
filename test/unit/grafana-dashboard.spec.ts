@@ -6,6 +6,10 @@
  * provisionado; nenhum agrupamento usa label de alta cardinalidade (URL, usuário, correlação); e o dashboard é
  * somente leitura na UI, com `uid` fixo (mudança = PR).
  *
+ * Protege também contra o painel que MENTE: banco e runtime são medidos por quatro processos (API, relay e dois
+ * consumers) com os mesmos nomes de métrica. Sem filtrar o `job`, o dashboard da API somava os pools e mostrava 14 de
+ * 30 conexões quando a API estava em 10 de 10 (problema 31 do Módulo 01).
+ *
  * `KNOWN_METRICS` é a lista conferida no `/metrics` de cada fonte: a API (9464), o relay (9465), os consumers
  * (9467/9468) e o `kafka-exporter` (9308, Módulo 13.6d), mais o `up` que o próprio Prometheus gera. Se uma atualização
  * do OpenTelemetry (ou do exporter) renomear uma métrica, este teste falha antes do painel ficar vazio.
@@ -102,6 +106,21 @@ function metricsIn(expr: string): string[] {
 function isKnownMetric(name: string): boolean {
   return KNOWN_METRICS.has(name) || KNOWN_METRICS.has(name.replace(/_(bucket|count|sum)$/, ''));
 }
+
+describe('dashboard da API: banco e runtime', () => {
+  it('deve medir só o processo da API, sem somar o relay e os consumers', () => {
+    const { panels } = JSON.parse(readFileSync(join(ROOT, 'dashboards', 'taskflow-api.json'), 'utf8')) as {
+      panels: Panel[];
+    };
+    const exprs = panels.flatMap((p) => (p.targets ?? []).map((t) => t.expr));
+    // Cada uso de uma métrica de processo, com o seletor logo depois (ou nada, se faltar)
+    const uses = exprs.flatMap((e) => [...e.matchAll(/\b(?:db_client|nodejs|v8js)_[a-z0-9_]+(\{[^}]*\})?/g)]);
+    const metricUses = uses.filter((m) => isKnownMetric(m[0].replace(/\{.*/, '')));
+
+    expect(metricUses.length).toBeGreaterThan(0);
+    expect(metricUses.filter((m) => !m[1]?.includes('job="taskflow"')).map((m) => m[0])).toEqual([]);
+  });
+});
 
 describe('provisionamento do Grafana', () => {
   it('deve declarar os datasources com uid fixo', () => {

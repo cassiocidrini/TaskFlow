@@ -154,6 +154,9 @@ biblioteca de log.
 **A média mente:** se 99 requisições levam 5 ms e 1 leva 5 s, a média é ~55 ms (parece ótimo), mas o p99 é 5 s.
 É por isso que SLOs são definidos em percentis (ex.: *p95 < 500 ms*) e não em médias.
 
+**O percentil do Prometheus é uma estimativa.** Ele guarda só quantas respostas caíram em cada **faixa** (*bucket*) e supõe
+que se espalham por igual dentro dela. Faixa larga, erro grande: o problema 30 mostra um p95 que saía o dobro do real.
+
 ---
 
 ## 📋 Como reproduzir (estado atual do projeto)
@@ -177,7 +180,7 @@ Os serviços estão no [`docker-compose.yml`](../../docker-compose.yml):
 
 | Serviço | Portas | Observação |
 |---|---|---|
-| `jaeger` (all-in-one) | `16686` UI · `4318` OTLP/HTTP · `4317` OTLP/gRPC | `COLLECTOR_OTLP_ENABLED=true` |
+| `jaeger` (all-in-one) | `16686` UI · `4318` OTLP/HTTP · `4317` OTLP/gRPC | `COLLECTOR_OTLP_ENABLED=true` · `MEMORY_MAX_TRACES=20000` (em memória, ilimitado sem isso) |
 | `prometheus` | `9090` | Lê o [`prometheus.yml`](../../prometheus.yml) |
 | `grafana` | `3001` → 3000 | Porta 3001 para não colidir com a API · `admin` / `admin` · datasources e dashboard provisionados de `grafana/` |
 
@@ -593,6 +596,9 @@ Problemas **reais**, na ordem em que apareceram:
 | 27 | Com a API derrubada por 90 s, nenhum alerta falava dela (10/12/2026) | Só o relay, os consumers e o Kafka tinham alerta de queda. Os da API medem respostas, e uma API morta não dá nenhuma: ausência de dados parece saúde | Alerta `ApiDown` (`up{job="taskflow"} == 0` por 1 min), com caso no `alerts.test.yml`. **Mutações:** sem a regra, e com um filtro que pega o relay, o teste reprova |
 | 28 | O Grafana recusou `admin`/`admin` | `GF_SECURITY_ADMIN_PASSWORD` só vale quando o volume é criado | `read -rsp 'Nova senha: ' G; printf %s "$G" \| docker exec -i taskflow-grafana grafana cli admin reset-admin-password --password-from-stdin` |
 | 29 | A linha `OpenTelemetry encerrado` não apareceu no desligamento com `LOG_PRETTY=true` | Não confirmada. Com JSON ela aparece; a suspeita é o `pino-pretty`, que escreve noutra thread e não teria tempo de terminar. Nenhum trace se perdeu | Sem mudança: o formato legível é proibido em produção |
+| 30 | Com carga, o Grafana mostrava p95 de 242 ms, e o k6, 117 ms (11/12/2026) | As faixas padrão do OTel vão de 100 direto a 250 ms: respostas de ~108 ms caem ali, e o Prometheus estima o p95 perto do fim da faixa | `views` no `startTelemetry` com faixas estreitas entre 100 e 500 ms (0,5 s mantido: é o limite do `ApiHighLatency`). **Mutação** (`telemetry-export.spec.ts`): sem a view, o teste reprova |
+| 31 | O painel do pool mostrava 14 de 30 conexões com a API em 10 de 10 e 127 requisições esperando (11/12/2026) | Quatro processos exportam as mesmas métricas de banco e runtime, e as consultas somavam todos | `job="taskflow"` nas nove consultas de banco e runtime. **Mutação** (`grafana-dashboard.spec.ts`): sem o filtro numa delas, o teste reprova |
+| 32 | Um teste de carga levou o Jaeger de 1 para 4 GB (11/12/2026) | O armazenamento é em memória e sem limite por padrão | `MEMORY_MAX_TRACES=20000`: os traces antigos saem conforme os novos chegam |
 
 ---
 

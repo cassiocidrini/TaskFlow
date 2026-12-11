@@ -18,10 +18,26 @@ import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentation
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { resourceFromAttributes } from '@opentelemetry/resources';
+import { AggregationType } from '@opentelemetry/sdk-metrics';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { registerTelemetryShutdown } from '../lifecycle/telemetry-registry';
 import { isHealthCheck } from '../../health/health-paths';
 import { envSchema } from '../../config/env.schema';
+
+/**
+ * Limites (em segundos) das faixas do histograma de latência HTTP.
+ *
+ * O Prometheus não guarda cada tempo, só quantas respostas caíram em cada faixa, e estima o percentil DENTRO dela. Na
+ * lista padrão do OTel, uma faixa vai de 100 a 250 ms: respostas de ~108 ms viravam um p95 de 242 ms no painel, contra
+ * 117 ms medidos pelo k6 (problema 30 do Módulo 01). Aqui as faixas são estreitas entre 100 e 500 ms.
+ *
+ * O 0,5 não pode sair: é o limite do alerta `ApiHighLatency`, que só é exato se ele for a borda de uma faixa. Cada
+ * valor a mais é uma série por rota, método e status, então a lista não cresce sem motivo.
+ */
+const HTTP_DURATION_BOUNDARIES = [
+  0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5,
+  0.75, 1, 2.5, 5, 10,
+];
 
 export interface TelemetryOptions {
   /** Nome do processo no Jaeger e no label `job`/`service_name` das métricas */
@@ -62,6 +78,16 @@ export function startTelemetry({
     // Lista (`metricReaders`): o campo singular `metricReader` foi removido no OTel 3 (sdk-node 0.300). Sem ele, o
     // processo sobe normalmente e só as métricas deixam de sair; o telemetry-export.spec.ts prova que saem
     metricReaders: [metricExporter],
+    // O instrumento é criado dentro da auto-instrumentação: a view é o jeito de trocar as faixas sem tocar nela
+    views: [
+      {
+        instrumentName: 'http.server.request.duration',
+        aggregation: {
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+          options: { boundaries: HTTP_DURATION_BOUNDARIES },
+        },
+      },
+    ],
     // Spans automáticos de HTTP, Express e PostgreSQL, sem alterar o código da aplicação.
     // Probes (/health/*) e a coleta do Prometheus ficam fora: sem span e sem métrica HTTP, para não distorcer latência
     // e req/s. A coleta é reconhecida pela PORTA, e não pelo caminho: o servidor do /metrics é um `http` comum, que a

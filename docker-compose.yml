@@ -30,6 +30,9 @@ services:
       - "4318:4318"     # OTLP HTTP
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+      # O armazenamento é em memória e, sem isto, ILIMITADO: um teste de carga levou o container de 1 a 4 GB (~40 KB
+      # por trace). Com o teto, os traces mais antigos saem conforme os novos chegam
+      - MEMORY_MAX_TRACES=20000
 
   prometheus:
     image: prom/prometheus:v3.16.0
