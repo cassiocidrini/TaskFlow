@@ -8,8 +8,7 @@ import { AppService } from './app.service';
  * Mantida porque é o alvo do smoke test de carga (`load/k6/k6-smoke.js`, Módulo 10): um endpoint sem banco
  * nem autenticação, que mede o custo mínimo do pipeline HTTP. Pública de propósito.
  *
- * Próximo passo natural: trocá-la por um health check real (`@nestjs/terminus`, com `/health/live` e
- * `/health/ready` checando o banco), usado por orquestradores e load balancers.
+ * Não é health check: orquestradores e load balancers usam `/health/live` e `/health/ready` (`src/health/`).
  */
 @ApiTags('app')
 @Controller()

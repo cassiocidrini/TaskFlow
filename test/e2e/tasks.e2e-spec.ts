@@ -110,6 +110,19 @@ describe('Tasks (e2e)', () => {
   });
 
   // ============================================================
+  // Data de criação: o Read Model repete a do evento
+  // ============================================================
+  it('a data de criação na listagem é a do evento, e não a hora em que a projeção rodou', async () => {
+    const taskId = await createTask();
+    const event = await ctx.prisma.event.findFirstOrThrow({ where: { aggregateId: taskId, version: 1 } });
+
+    await eventually(async () => {
+      const row = await ctx.prisma.taskRead.findUniqueOrThrow({ where: { id: taskId } });
+      expect(row.createdAt).toEqual(event.createdAt);
+    });
+  });
+
+  // ============================================================
   // Criação e leitura (CQRS: escrita no Event Store → projeção → Read Model)
   // ============================================================
   describe('criação e leitura', () => {

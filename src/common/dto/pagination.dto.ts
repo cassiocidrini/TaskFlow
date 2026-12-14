@@ -41,7 +41,6 @@ export class CursorPaginationDto {
   @ApiPropertyOptional({
     description: 'Valor de `nextCursor` devolvido pela página anterior. Omita para buscar a primeira página.',
     format: 'uuid',
-    example: '370b268e-18ba-444c-ae17-2716b0269232',
   })
   @IsOptional()
   @IsUUID('4')

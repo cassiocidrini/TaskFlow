@@ -42,7 +42,7 @@ describe('Projeções do tasks_read (integração)', () => {
     title: 'Tarefa de integração',
     priority: 'HIGH',
     due: { at: '2026-12-31T23:59:59.000Z', timezone: 'America/Sao_Paulo' },
-  });
+  }, new Date('2026-01-15T12:00:00.123Z')); // bem antes de o teste rodar: um now() do banco apareceria
   const { taskId } = taskCreated;
 
   beforeAll(async () => {
@@ -85,7 +85,7 @@ describe('Projeções do tasks_read (integração)', () => {
       expect(await db.prisma.taskRead.count()).toBe(1);
     });
 
-    it('deve gravar prioridade e prazo vindos do evento', async () => {
+    it('deve gravar prioridade, prazo e data de criação vindos do evento', async () => {
       await created.handle(taskCreated);
 
       const row = await db.prisma.taskRead.findUniqueOrThrow({ where: { id: taskId } });
@@ -94,6 +94,7 @@ describe('Projeções do tasks_read (integração)', () => {
         priority: 'HIGH',
         dueAt: new Date('2026-12-31T23:59:59.000Z'),
         dueTimezone: 'America/Sao_Paulo',
+        createdAt: new Date('2026-01-15T12:00:00.123Z'),
       });
     });
   });

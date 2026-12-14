@@ -48,11 +48,12 @@ import { CreateTaskResponseDto, TaskHistoryDto, TaskPageDto, TaskSnapshotDto } f
 const UUID_V4 = new ParseUUIDPipe({ version: '4' });
 
 // ── Blocos de documentação reutilizados (uma definição, várias rotas) ─────────────────────────────
+// Sem `example` nos IDs: o "Try it out" do Swagger o preenche sozinho, e o ID falso vira um 404 sem explicação
 const ProjectIdParam = () =>
-  ApiParam({ name: 'projectId', description: 'ID do projeto (UUID v4)', example: 'bab4a090-6a9f-41eb-b3f6-b0302ee4cf87' });
+  ApiParam({ name: 'projectId', description: 'ID do projeto (UUID v4)' });
 
 const TaskIdParam = () =>
-  ApiParam({ name: 'taskId', description: 'ID da tarefa (UUID v4)', example: '370b268e-18ba-444c-ae17-2716b0269232' });
+  ApiParam({ name: 'taskId', description: 'ID da tarefa (UUID v4)' });
 
 /** Erros comuns a toda rota de tarefa: entrada inválida, autenticação e autorização por projeto. */
 const CommonTaskErrors = () =>

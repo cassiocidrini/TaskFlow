@@ -1501,7 +1501,6 @@
             "name": "cursor",
             "required": false,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "format": "uuid",
               "type": "string"
             }
@@ -1738,7 +1737,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -1824,7 +1822,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -1910,7 +1907,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -1933,7 +1929,6 @@
             "name": "cursor",
             "required": false,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "format": "uuid",
               "type": "string"
             }
@@ -2018,7 +2013,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -2139,7 +2133,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -2149,7 +2142,6 @@
             "name": "taskId",
             "required": true,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "type": "string"
             }
           },
@@ -2248,7 +2240,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -2258,7 +2249,6 @@
             "name": "taskId",
             "required": true,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "type": "string"
             }
           },
@@ -2347,7 +2337,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -2357,7 +2346,6 @@
             "name": "taskId",
             "required": true,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "type": "string"
             }
           },
@@ -2443,7 +2431,6 @@
             "name": "projectId",
             "required": true,
             "schema": {
-              "example": "bab4a090-6a9f-41eb-b3f6-b0302ee4cf87",
               "type": "string"
             }
           },
@@ -2453,7 +2440,6 @@
             "name": "taskId",
             "required": true,
             "schema": {
-              "example": "370b268e-18ba-444c-ae17-2716b0269232",
               "type": "string"
             }
           },

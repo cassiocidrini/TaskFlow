@@ -27,7 +27,7 @@ genérica `senior-code-docs` — se ela estiver disponível, os princípios gera
    README e `docs/modules/`): Strategy com `new` e `DeadlinePriorityStrategy` sem uso; dual-write nas projeções
    (`EventBus` em memória; a outbox do Módulo 13.2 cobre só o Kafka); relay sem DLQ por decisão (mensagem
    ruim trava a fila; runbook no Módulo 13); redrive manual e por grupo inteiro;
-   throttler em memória; state do Terraform sem lock; Jaeger v1 descontinuado; o GitOps do cluster local
+   throttler em memória; Jaeger v1 descontinuado; o GitOps do cluster local
    com bootstrap manual (a instalação do Argo CD e as raízes em k8s/argocd/) e um PR de deploy por merge que muda código (documentação não publica) e sem webhook (polling de ~3 min), os Secrets criados à mão e o Postgres do cluster como root, com o
    namespace em `enforce: baseline`; no cluster, Kafka de um nó, push desligado (sem SQS) e workers sem probes nem
    observabilidade (backlog e lag invisíveis lá dentro, ADR-0014); sem TLS na borda, sem regra de saída (Egress) e rate
@@ -45,7 +45,7 @@ genérica `senior-code-docs` — se ela estiver disponível, os princípios gera
   `tasks/dto/task.responses.ts`. Handler novo que devolve interface → adicione a classe correspondente lá.
 - `tasks.controller.ts` já tem blocos prontos — reutilize: `ProjectIdParam()`, `TaskIdParam()`, `CommonTaskErrors()`
   (400/401/404), `LifecycleConflict()` (409), e o pipe `UUID_V4`.
-- Status deste projeto: POST = 201 (inclusive login); 400 = `ValidationPipe`/`ParseUUIDPipe`; 401 = `JwtAuthGuard`;
+- Status deste projeto: POST = 201, exceto login e concluir tarefa (200: nada é criado); 400 = `ValidationPipe`/`ParseUUIDPipe`; 401 = `JwtAuthGuard`;
   404 = projeto/tarefa inexistente OU de outro usuário; 409 = `ConflictException`/`ConcurrencyConflictError`/regra do
   ciclo de vida; 429 = só em register (3/min) e login (5/min), que têm `@Throttle` próprio.
 - DTOs: `@ApiProperty`/`@ApiPropertyOptional` com `description` + `example`, repetindo os limites do class-validator.

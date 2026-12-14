@@ -57,7 +57,7 @@ esconderia a falha. No lugar: o alerta de idade da outbox, `attempts` e `last_er
 **Positivas**
 - Uma *poison pill* custa **uma** mensagem desviada, não 1/3 do sistema.
 - Uma queda do banco não manda nada ao DLT: o sinal é a métrica de retries `infrastructure` e o lag, com o alerta
-  `ConsumerDatabaseUnavailable`.
+  `ConsumerInfrastructureUnavailable` (vale também para a fila SQS, desde a 13.7).
 - O DLT faz parte de um ciclo de recuperação (inspecionar, corrigir, redrive auditado), não é um cemitério.
 
 **Negativas**

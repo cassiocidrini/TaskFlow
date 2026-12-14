@@ -57,6 +57,9 @@ export interface TaskCreatedData {
  *
  * Construtor com objeto NOMEADO (e não parâmetros posicionais): com vários campos do tipo string, trocar a
  * ordem dos argumentos compila sem erro e corrompe o Event Store para sempre — bug que já aconteceu neste projeto.
+ *
+ * `recordedAt` fica FORA do `TaskCreatedData`: o instante já é a coluna `events.created_at`. Repeti-lo no payload
+ * mudaria o formato gravado (nova `schemaVersion` e *upcaster*) para guardar o mesmo dado duas vezes.
  */
 export class TaskCreatedEvent implements TaskCreatedData {
   readonly taskId: string;
@@ -65,14 +68,17 @@ export class TaskCreatedEvent implements TaskCreatedData {
   readonly priority: TaskPriority;
   readonly assigneeId?: string;
   readonly due?: TaskDue;
+  /** Instante da gravação (`events.created_at`): a data de criação da tarefa no Read Model. */
+  readonly recordedAt: Date;
 
-  constructor(data: TaskCreatedData) {
+  constructor(data: TaskCreatedData, recordedAt: Date) {
     this.taskId = data.taskId;
     this.projectId = data.projectId;
     this.title = data.title;
     this.priority = data.priority;
     this.assigneeId = data.assigneeId;
     this.due = data.due;
+    this.recordedAt = recordedAt;
   }
 }
 

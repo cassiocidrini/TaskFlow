@@ -710,6 +710,8 @@ Ao fim do `publish-image.yml`, o job `deploy-pr` troca os dois digests no `overl
   script: o job ficava vermelho com o PR novo já aberto, e um Re-run caía no "PR já aberto" e nunca retomava a limpeza.
   O defeito foi achado pela revisão por IA do PR #103, que foi mergeado antes de o comentário ser lido (problema 44).
 - **Primeiro run em produção** (o merge do #103): `Nenhum PR de deploy antigo aberto`, job verde, PR #104 aberto.
+- **Primeiro fechamento de verdade** (o merge do #105): o job abriu o #106 e fechou o #104, com o comentário
+  "Substituído por #106" e a branch apagada.
 
 **O primeiro deploy automático** (o código do PR #86, publicado e levado ao cluster pelo PR #87):
 

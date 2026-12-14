@@ -63,8 +63,9 @@ o Terraform não sabe o que já existe. Por isso:
 | **Remoto** (`s3`, `gcs`, `azurerm`, Terraform Cloud) | Times, CI/CD, produção |
 
 Um backend remoto serve para três coisas: **compartilhar** o state entre pessoas, **guardar** com segurança (o state
-pode conter segredos) e **travar** (*lock*) para impedir dois `apply` simultâneos. **Sem o lock, o backend remoto
-resolve só metade do problema**, e o TaskFlow está exatamente nessa metade (ver Limitações).
+pode conter segredos) e **travar** (*lock*) para impedir dois `apply` simultâneos. O TaskFlow trava com o lock
+nativo do S3 (`use_lockfile`): durante o comando existe um `.tflock` no bucket, e um segundo `apply` falha com
+`Error acquiring the state lock`, sem esperar (para esperar: `-lock-timeout=60s`).
 
 ---
 
@@ -200,7 +201,7 @@ docker exec taskflow-localstack awslocal iam list-roles
 | 3 | Um *warning* derrubava o script de setup | Com `$ErrorActionPreference = "Stop"`, o PowerShell trata saída em stderr como erro | Salvar e restaurar a preferência em volta do comando |
 | 4 | `InvalidClientTokenId` no backend S3 | O backend **não herda** as flags `skip_*` do provider | Repetir as flags dentro do bloco `backend "s3"` |
 | 5 | `force_path_style` deprecated | Renomeado no Terraform 1.6+ | `use_path_style` |
-| 6 | `dynamodb_table` deprecated no backend | O Terraform 1.10+ trava o state com um *lockfile* no próprio S3 | Removido, **mas o substituto (`use_lockfile`) não foi adicionado**: o backend ficou sem lock |
+| 6 | `dynamodb_table` deprecated no backend | O Terraform 1.10+ trava o state com um *lockfile* no próprio S3 | Removido, e, na execução guiada, adicionado o `use_lockfile`. Provado com dois `apply` ao mesmo tempo: sem o lock, os dois terminam; com ele, o segundo é recusado |
 | 7 | `rds service is not included within your LocalStack license` | RDS não está no plano gratuito do LocalStack | Remover o `rds.tf`; o PostgreSQL continua no Docker Compose |
 | 8 | Scripts `.ps1` antigos: o clean apagava o `.terraform.lock.hcl` (versionado) e um `apply` com erro imprimia `[OK]` | O `try/catch` do PowerShell não captura erro de executável externo, e a saída ia para `Out-Null`; o lock file era tratado como lixo | Migração para `scripts/dev/localstack.mjs`: exit code checado em todo comando, saída visível, só o cache `.terraform/` é apagado |
 
@@ -209,13 +210,12 @@ docker exec taskflow-localstack awslocal iam list-roles
 1. **Declarativo é poder e perigo.** Remover um `resource` do `.tf` **destrói** o recurso real no próximo `apply`. Por isso o `plan` é revisado antes, sempre.
 2. **Backend remoto sem lock é meio backend.** Ele compartilha o state, mas não impede que dois `apply` simultâneos o corrompam.
 3. **Emuladores têm limites.** O LocalStack gratuito não tem RDS; conhecer os limites da ferramenta e ter um plano B (aqui, o Postgres em Docker) faz parte da engenharia.
-4. **Documentação também precisa ser verificada.** A primeira versão deste módulo afirmava que o lock estava configurado; o arquivo nunca teve a linha.
+4. **Documentação também precisa ser verificada.** A primeira versão deste módulo afirmava que o lock estava configurado, e o arquivo não tinha a linha (hoje tem).
 
 ---
 
 ## 🚧 Limitações e próximos passos
 
-- **Sem lock do state:** adicionar `use_lockfile = true` ao `backend "s3"` e exigir `required_version = ">= 1.10.0"` (versão em que o lock nativo do S3 passou a existir).
 - **Tudo num diretório só, sem variáveis:** nomes, região e endpoints estão fixos. O próximo passo é `variable`s + um `.tfvars` por ambiente (`dev`, `prod`), ou *workspaces*.
 - **Sem módulos:** o padrão SQS + policy poderia virar um `module` reutilizável.
 - **IaC fora do CI:** um job com `terraform fmt -check`, `validate` e `plan` em cada PR, com o plano publicado como comentário.
@@ -234,7 +234,7 @@ docker exec taskflow-localstack awslocal iam list-roles
 - [x] State em backend remoto (S3 no LocalStack)
 - [x] Scripts de setup, limpeza e recriação
 - [x] Ciclo `init` → `plan` → `apply` → `destroy` dominado
-- [ ] **Lock do state** (`use_lockfile`)
+- [x] **Lock do state** (`use_lockfile`)
 - [ ] Variáveis por ambiente e `terraform plan` no CI
 
 ---

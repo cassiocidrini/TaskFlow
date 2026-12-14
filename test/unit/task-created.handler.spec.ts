@@ -26,7 +26,8 @@ describe('TaskCreatedHandler (projeção para tasks_read)', () => {
     priority: 'HIGH',
     assigneeId: 'u1',
   };
-  const event = new TaskCreatedEvent(eventData);
+  const recordedAt = new Date('2026-01-15T12:00:00.123Z');
+  const event = new TaskCreatedEvent(eventData, recordedAt);
 
   beforeEach(async () => {
     prisma = { taskRead: { createMany: jest.fn().mockResolvedValue({ count: 1 }) } };
@@ -44,7 +45,7 @@ describe('TaskCreatedHandler (projeção para tasks_read)', () => {
     jest.restoreAllMocks();
   });
 
-  it('deve projetar o evento em tasks_read com status PENDING, prioridade e sem prazo', async () => {
+  it('deve projetar o evento em tasks_read com status PENDING, prioridade, a data do evento e sem prazo', async () => {
     await handler.handle(event);
 
     expect(prisma.taskRead.createMany).toHaveBeenCalledWith({
@@ -58,6 +59,7 @@ describe('TaskCreatedHandler (projeção para tasks_read)', () => {
           priority: 'HIGH',
           dueAt: null,
           dueTimezone: null,
+          createdAt: recordedAt, // a data do EVENTO, nunca o now() da projeção
         },
       ],
       skipDuplicates: true,
@@ -68,7 +70,7 @@ describe('TaskCreatedHandler (projeção para tasks_read)', () => {
     const comPrazo = new TaskCreatedEvent({
       ...eventData,
       due: { at: '2026-12-31T23:59:59.000Z', timezone: 'America/Sao_Paulo' },
-    });
+    }, recordedAt);
 
     await handler.handle(comPrazo);
 
@@ -80,7 +82,7 @@ describe('TaskCreatedHandler (projeção para tasks_read)', () => {
   });
 
   it('sem prazo: as colunas do prazo nulas', async () => {
-    await handler.handle(new TaskCreatedEvent(eventData));
+    await handler.handle(new TaskCreatedEvent(eventData, recordedAt));
 
     const [args] = prisma.taskRead.createMany.mock.calls[0];
     expect(args.data[0]).toMatchObject({ dueAt: null, dueTimezone: null });

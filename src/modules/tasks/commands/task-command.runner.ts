@@ -6,7 +6,6 @@ import { TaskRepository } from '../domain/task.repository';
 import {
   TaskAssignedEvent,
   TaskCompletedEvent,
-  TaskCreatedEvent,
   TaskStatusChangedEvent,
   type TaskDomainEvent,
   type TaskStatus,
@@ -84,7 +83,9 @@ export class TaskCommandRunner {
 export function toBusEvent(event: TaskDomainEvent) {
   switch (event.type) {
     case 'TaskCreated':
-      return new TaskCreatedEvent(event.data);
+      // O agregado nunca levanta TaskCreated: a tarefa nasce no CreateTaskHandler, que publica com o instante da
+      // gravação. Falhar alto, em vez de publicar uma data de criação inventada.
+      throw new Error('TaskCreated não passa pelo TaskCommandRunner: é publicado pelo CreateTaskHandler');
     case 'TaskAssigned':
       return new TaskAssignedEvent(event.data);
     case 'TaskStatusChanged':

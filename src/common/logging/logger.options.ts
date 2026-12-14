@@ -67,7 +67,7 @@ export function buildLoggerOptions(env: LoggerEnv): Params {
       }),
       quietReqLogger: true,
       // Probes rodam a cada poucos segundos: seriam ~17 mil linhas/dia por réplica sem informação nenhuma.
-      // Uma falha de readiness continua no log, pelo warn do indicador e pelo log de erro do terminus.
+      // Banco fora do ar continua no log, pelo warn do indicador e pelo log de erro do terminus (a drenagem, não).
       autoLogging: { ignore: (req: IncomingMessage) => isHealthCheck(req.url) },
       customLogLevel: (_req: IncomingMessage, res: ServerResponse, err?: Error) => accessLogLevel(res, err),
       serializers: {

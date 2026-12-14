@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { HealthCheck, HealthCheckService, HealthIndicatorService } from '@nestjs/terminus';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -17,6 +17,9 @@ import { ShutdownState } from './shutdown-state';
  *
  * `@SkipThrottle`: o probe roda a cada poucos segundos e não pode receber 429. As duas rotas também ficam fora
  * do log de acesso (`logger.options.ts`).
+ *
+ * **Drenagem não é erro:** o 503 do encerramento sai sem passar pelo terminus, que registra ERROR em toda falha. Um
+ * ERROR a cada deploy normal ensina a ignorar o log; o banco fora do ar continua registrando.
  */
 @ApiTags('app')
 @SkipThrottle()
@@ -51,11 +54,14 @@ export class HealthController {
       'traz só `up`/`down` por dependência, sem detalhes de infraestrutura.',
   })
   ready() {
+    if (this.shutdown.isDraining()) {
+      // Mesmo formato do terminus. Nem consulta o banco: a réplica está saindo, e a resposta não mudaria
+      const shutdown = { shutdown: { status: 'down' } };
+      throw new ServiceUnavailableException({ status: 'error', info: {}, error: shutdown, details: shutdown });
+    }
+
     return this.health.check([
-      () => {
-        const indicator = this.indicators.check('shutdown');
-        return this.shutdown.isDraining() ? indicator.down() : indicator.up();
-      },
+      () => this.indicators.check('shutdown').up(),
       () => this.database.pingCheck('database'),
     ]);
   }

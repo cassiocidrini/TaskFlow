@@ -29,6 +29,29 @@ tests:
               summary: 'Evento mais antigo da outbox esperando há 3m 30s'
               runbook: docs/modules/13-mensageria-kafka.md#o-que-observar-no-relay
 
+  # API sem coleta desde o minuto 2: dispara no 3 (`for: 1m`). Os outros processos têm alertas próprios: um relay
+  # parado não pode virar "API fora"
+  - interval: 1m
+    input_series:
+      - series: 'up{job="taskflow", instance="host.docker.internal:9464"}'
+        values: '1 1 0 0 0'
+      - series: 'up{job="taskflow-relay", instance="host.docker.internal:9465"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ApiDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: taskflow
+              instance: host.docker.internal:9464
+            exp_annotations:
+              summary: 'API sem coleta de métricas'
+              runbook: docs/modules/01-observabilidade.md
+
   # Relay sem coleta desde o minuto 2: dispara no 3 (`for: 1m`)
   - interval: 1m
     input_series:
@@ -68,6 +91,33 @@ tests:
             exp_annotations:
               summary: 'Kafka (ou o kafka-exporter) sem coleta: lag e DLTs sem dados'
               runbook: docs/modules/13-mensageria-kafka.md#lag-painel-e-alertas-136d
+
+  # A queda com UMA coleta boa no meio (minuto 4): o alerta não se encerra. Só 2 min depois de o broker voltar de vez
+  # (minuto 6) ele para
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kafka", instance="kafka-exporter:9308"}'
+        values: '1 0 0 0 1 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaUnreachable
+        exp_alerts: &kafkaUnreachable
+          - exp_labels:
+              severity: critical
+              job: kafka
+              instance: kafka-exporter:9308
+            exp_annotations:
+              summary: 'Kafka (ou o kafka-exporter) sem coleta: lag e DLTs sem dados'
+              runbook: docs/modules/13-mensageria-kafka.md#lag-painel-e-alertas-136d
+      - eval_time: 5m
+        alertname: KafkaUnreachable
+        exp_alerts: *kafkaUnreachable
+      - eval_time: 7m
+        alertname: KafkaUnreachable
+        exp_alerts: *kafkaUnreachable
+      - eval_time: 9m
+        alertname: KafkaUnreachable
+        exp_alerts: []
 
   # Lag do reports somando as partições (> 100 a partir do minuto 2, `for: 5m` → dispara no 7). O grupo do smoke
   # test, com lag maior, NÃO alerta: o filtro deixa só os grupos do sistema
@@ -133,16 +183,16 @@ tests:
         values: '0 0 4 8 12 16 20'
     alert_rule_test:
       - eval_time: 3m
-        alertname: ConsumerDatabaseUnavailable
+        alertname: ConsumerInfrastructureUnavailable
         exp_alerts: []
       - eval_time: 5m
-        alertname: ConsumerDatabaseUnavailable
+        alertname: ConsumerInfrastructureUnavailable
         exp_alerts:
           - exp_labels:
               severity: critical
               consumer_group: notifications
             exp_annotations:
-              summary: 'Grupo notifications tentando de novo por banco indisponível'
+              summary: 'Grupo notifications tentando de novo: banco ou fila SQS indisponível (o log do consumer diz qual)'
               runbook: docs/modules/13-mensageria-kafka.md#retry-e-dead-letter-topic-135
 
   # API: 2% de 5xx com 100 req/min dispara depois de 5 min; 2 req/min com metade de erro NÃO (abaixo do piso)
