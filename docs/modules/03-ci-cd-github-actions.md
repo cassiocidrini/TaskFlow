@@ -435,8 +435,8 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
   4. atestados assinados (Sigstore), presos ao digest: proveniência SLSA das duas imagens e o SBOM (CycloneDX) da API
   5. job deploy-pr (2.6b): token de 1 h de um GitHub App → troca os dois digests em k8s/overlays/local → abre um PR
      → fecha os PRs de deploy ANTIGOS ainda abertos (só do App, só de commits ancestrais: um de cada vez)
-     (o merge dele não dispara este workflow: paths-ignore k8s/overlays/**, senão seria um loop;
-      nem um commit só de documentação: paths-ignore docs/** e **/*.md)
+     (o merge dele não dispara este workflow: o filtro `paths` só casa com o que entra na imagem e com o
+      próprio pipeline; um overlay não casa, senão seria um loop)
 ```
 
 | Decisão | Por quê |
@@ -448,8 +448,7 @@ merge na main ─► "Publicar imagem" (push na main; também manual, só na mai
 | **Digest da saída do `push`** | É o que o registry de fato guardou. O `docker inspect` muda de comportamento com o image store do Docker (clássico × containerd) |
 | **Proveniência e SBOM atestados** | Qualquer pessoa confere: esta imagem saiu deste commit, por este workflow, e contém isto. Fecha a "imagem não assinada" do A08 (Módulo 06). O SBOM vem do Trivy, que já estava no pipeline |
 | **O deploy por PR de um GitHub App** (2.6b, ADR-0018) | Um PR aberto pelo `GITHUB_TOKEN` não dispara workflows, e os checks obrigatórios nunca rodariam. O App gera um token de 1 hora, só deste repositório, só com `contents` e `pull-requests`; a chave privada fica num *secret*, o Client ID numa *variable*. O `GITHUB_TOKEN` do job continua só leitura |
-| **`paths-ignore: k8s/overlays/**`** | O merge do PR de deploy é um push na `main`; sem o filtro, publicaria uma imagem nova (digest sempre novo), que abriria outro PR, num loop |
-| **`paths-ignore: docs/**` e `**/*.md`** | Documentação não entra na imagem (o `.dockerignore` é allowlist): publicar daria a mesma imagem com outro digest, e um PR de deploy que não muda nada. Um commit misto (código + docs) publica: o filtro só pula quando **todos** os arquivos casam |
+| **`paths`: só o que entra na imagem** | Publica quando muda a allowlist do `.dockerignore` (`src/`, `prisma/`, `package*.json`, configs do build), o `Dockerfile`, o `.dockerignore`, este workflow ou os scripts que ele executa. Qualquer outro commit daria a mesma imagem com outro digest, e um PR de deploy que não muda nada. O merge do PR de deploy (só um overlay) não casa: sem isso, publicaria, abriria outro PR, num loop. Um commit misto (código + docs) publica: basta um arquivo casar. Antes era um `paths-ignore` (overlays e docs), e cada bump do Dependabot no compose ou no `ci.yml` publicava (problema 28). O `publish-image-workflow.spec.ts` confere a lista contra o `.dockerignore` e os scripts chamados |
 | **Publicações em fila** (`cancel-in-progress: false`) | Um push cancelado no meio deixaria a `main` apontando para uma imagem e a `sha-` para outra |
 
 **Validado antes do merge, num registry local** (`registry:2` no lugar do GHCR): os mesmos comandos do workflow
@@ -463,6 +462,20 @@ digest, o ID bateu. Os atestados só existem no GitHub (OIDC); conferidos depois
 gh attestation verify oci://ghcr.io/cassiocidrini/taskflow@sha256:<digest> --repo cassiocidrini/TaskFlow
 docker pull ghcr.io/cassiocidrini/taskflow@sha256:<digest>      # deploy e rollback: sempre pelo digest
 ```
+
+O `gh attestation` só existe a partir do `gh` 2.49; o do Ubuntu 24.04 (apt) é o 2.45 (problema 30). Nele, dá para
+**listar** os atestados pela API REST e ler o que dizem:
+
+```bash
+gh api repos/cassiocidrini/TaskFlow/attestations/sha256:<digest> \
+  --jq '.attestations[].bundle.dsseEnvelope.payload' | while read -r p; do
+  echo "$p" | base64 -d | jq -c '{tipo: .predicateType, imagem: .subject[0].digest}'
+done
+```
+
+Isso **mostra** a proveniência (o commit e o workflow ficam em `.predicate`), mas **não confere a assinatura**:
+quem a confere é o `gh attestation verify` (ou o `cosign verify-attestation`). Para checar de verdade, atualize o `gh`
+pelo repositório oficial do GitHub CLI.
 
 **Visibilidade:** um pacote novo no GHCR nasce privado. Para o Kubernetes local (Módulo 02) baixar sem
 credencial, ele fica público (*Packages → taskflow → Package settings*).
@@ -599,6 +612,9 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 | 25 | O CI de um PR só de documentação (E.4) reprovou no `npm audit`, e o log listava 8 avisos do `tar` sem exceção | Um aviso novo (GHSA-9239-v992-p74f, publicado no mesmo dia, correção só no `tar` 8); e o log enganava: as aceitas iam para o stdout, as bloqueadas para o stderr, e o GitHub intercala os dois (o cabeçalho "SEM exceção" caiu no meio das aceitas). Era 1, não 8 | Nova análise (upstream conferido na faixa compatível, alcance igual) e o aviso na exceção, com o prazo mantido ([ADR-0016](../adr/0016-aceite-de-risco-de-vulnerabilidade-com-prazo.md), revisão de 05/12); o relatório do portão num fluxo só |
 | 26 | O E2E de um PR de deploy (#97) ficou mais de 14 min parado no `npm ci`, depois de `added 1047 packages … in 21s` | Algum processo filho do `npm ci` não encerrou (pontual: os outros 5 jobs do mesmo run, com o mesmo commit, terminaram em ~2 min). Sem `timeout-minutes`, o GitHub esperaria o padrão de **6 horas**, com o check obrigatório segurando o PR | Run cancelado à mão (o PR foi fechado: ia ser substituído pelo deploy seguinte). Depois, `timeout-minutes` em todo job de todo workflow (~5x o máximo medido) e o `workflow-timeouts.spec.ts` exigindo o campo. **Mutações:** um job sem o campo, o segundo job de um arquivo sem ele, 360 min, 2 min, um job novo sem timeout, e no próprio leitor do teste (achados da revisão por IA): sem a guarda do arquivo sem `jobs:` e sem cortar o comentário do fim da linha: todas reprovando |
 | 27 | O `npm run security:audit` reprovou na `main` sem nenhuma mudança (10/12/2026), achado ao rodar o projeto inteiro localmente | Dois avisos HIGH novos do `tar` (GHSA-343g-5v7x-x325 e GHSA-5qxq-cgm8-6j7r, publicados em 07/12): um `.tar` malicioso esgota a memória na extração. Correção só no `tar` 8; o `kafka-javascript` 1.11.1 e o `node-pre-gyp` 2.0.3 ainda pedem `^7` | Mesma análise de alcance (o `tar` só roda no `npm install`): os dois IDs na exceção e no `.trivyignore.yaml`, com o prazo **mantido** em 02/01/2027 |
+| 28 | Três PRs do Dependabot (kafka-exporter e LocalStack no compose, `setup-node`) publicaram, cada um, uma imagem nova e abriram um PR de deploy (14/12/2026, execução guiada) | O filtro era um `paths-ignore` com só overlays e docs: todo o resto publicava, mesmo sem nada mudar na imagem. Build não reproduzível: digest novo, PR de deploy que não muda nada | Filtro invertido para `paths` (a allowlist do `.dockerignore`, o `Dockerfile`, o workflow e os scripts dele) e o `publish-image-workflow.spec.ts`. **Mutações:** tirar `src/**`, tirar o script do smoke, pôr `k8s/overlays/**` e voltar ao `paths-ignore`: todas reprovando |
+| 29 | Cinco alertas novos no painel do Dependabot (#51 a #55) | #52: `minimatch` 11.0.9 fixado **exato** pelo `@nestjs/cli` (ferramenta de build), com correção no 11.0.10. #51: o `glob@10` do `gaxios → rimraf@5`, que o `gaxios` 7.1.3 nem chama (correção só no `glob` 14). #53 a #55: o `tar` 7 da instalação do Kafka | #52 corrigido com `overrides` (`"@nestjs/cli": { "minimatch": "11.0.10" }`), o build conferido; #51 dispensado como `not_used`; #53 a #55 como `tolerable_risk` (ADR-0016, prazo 02/01/2027), com o motivo no próprio alerta |
+| 30 | `gh attestation verify` deu `unknown command` | O `gh` do apt do Ubuntu 24.04 é o 2.45; o comando chegou no 2.49 (o `gh pr update-branch` também não existe nele) | Atestados listados pela API REST (comando no E.3), que mostra mas não confere a assinatura; `update-branch` pela API (`gh api -X PUT repos/.../pulls/N/update-branch`) |
 
 ---
 
@@ -624,7 +640,7 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
 ## 🚧 Limitações e próximos passos
 
 - **Um PR de deploy por merge que muda código:** toda publicação gera um digest novo (build não reproduzível).
-  Commits só de documentação não publicam (`paths-ignore`). O ambiente é local: produção seria promovida à mão, copiando o digest (Módulo 02).
+  Commits que não mudam a imagem (docs, compose, `ci.yml`, testes) não publicam (`paths`). O ambiente é local: produção seria promovida à mão, copiando o digest (Módulo 02).
 - **Scripts de instalação sem política:** o npm 11.19 roda os scripts de `postinstall` de qualquer dependência (só
   avisa). Um `allowScripts` no `package.json` com `strict-allow-scripts` faria de um script novo um erro de build
   (o vetor de worms como o Shai-Hulud, de 2025).
@@ -636,8 +652,12 @@ provado* (antes × depois e a mutação de cada teste novo) e um checklist de do
   desligando os detectores de nuvem que não usamos. O mesmo vale para o `minimatch` (correção só no 11, quem usa exige
   o 9). **Risco aceito e registrado** (25/11/2026): os alertas #25 e #26 foram fechados como `tolerable_risk`, com o
   motivo no próprio alerta. Não chamamos `glob` (nem com `AbortSignal`), e nenhuma entrada de usuário chega ao
-  `minimatch`. Fechar o alerta também para as tentativas de security update, que falhavam a cada rodada.
-- **`overrides` do `effect`:** dívida com prazo; sai quando o Prisma atualizar a dependência.
+  `minimatch`. Fechar o alerta também para as tentativas de security update, que falhavam a cada rodada. Em
+  14/12/2026 o mesmo `glob` voltou como #51 (aviso novo) e foi dispensado como `not_used`: o `gaxios` 7.1.3 não chama
+  o `rimraf`. Desligar os detectores de nuvem continua sendo a saída definitiva.
+- **`overrides` do `effect` e do `minimatch` do `@nestjs/cli`:** dívidas com prazo. O do `effect` sai quando o Prisma
+  atualizar a dependência; o do `minimatch` quando o `@nestjs/cli` parar de fixar o 11.0.9 (o `npm ls minimatch`
+  mostra `overridden` enquanto ele valer).
 - **O `HEALTHCHECK` da imagem é o da API:** um worker (relay, consumers) roda com `--no-healthcheck`. No Kubernetes,
   o `HEALTHCHECK` é ignorado e as probes ficam no manifesto (Módulo 02).
 - **`--omit=optional` é uma aposta conferida:** uma dependência opcional nova de que a API precise sairia da imagem;
