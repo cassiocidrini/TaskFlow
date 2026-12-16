@@ -14,6 +14,6 @@ resources:
 # versão = trocar estas duas linhas; na 2.6b, um PR automático faz isso a cada imagem nova
 images:
   - name: ghcr.io/cassiocidrini/taskflow
-    digest: sha256:420adcc912b549d430253996b30833b5c24a8861b7648707e3936ff7d18f7930
+    digest: sha256:70ae36cef3f9e27392f3afdf7080d5f9ca49b042a1318351380851451bb3df97
   - name: ghcr.io/cassiocidrini/taskflow-migrate
-    digest: sha256:a78d32dcf1b95925f0592f6a8b3a4631c5c678083b168f6d22a6cac616fe9285
+    digest: sha256:2c471a7bfff38ad2236d2eb1792fb6cf014cfee495e8bc1b856c5ac71fee0aa6
