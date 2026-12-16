@@ -16,10 +16,10 @@ Escrever **testes de verdade**: não só o caminho feliz, mas as **propriedades*
 
 | Nível | Testes | Infraestrutura | O que prova |
 |---|---:|---|---|
-| **Unitários** | 503 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish`, contrato de integração, regras dos consumers, feature flags, versão mínima, e as guardas de configuração: manifestos do Kubernetes, workflows do CI (scripts executados de verdade), imagens fixadas, exceções de vulnerabilidade |
-| **Integração** | 99 | **PostgreSQL real** (Testcontainers), `promtool` | Concorrência otimista, atomicidade de `events` + `outbox`, envelope de metadados, idempotência das projeções e dos consumers, ordem do graceful shutdown, replay, *upcaster*, a migração do `DROP`, regras de alerta disparando |
+| **Unitários** | 506 | Nenhuma (mocks, ou nem isso) | Regras de domínio, handlers, autorização, ordem `save → publish`, contrato de integração, regras dos consumers, feature flags, versão mínima, e as guardas de configuração: manifestos do Kubernetes, workflows do CI (scripts executados de verdade), imagens fixadas, exceções de vulnerabilidade |
+| **Integração** | 101 | **PostgreSQL real** (Testcontainers), `promtool` | Concorrência otimista, atomicidade de `events` + `outbox`, envelope de metadados, idempotência das projeções e dos consumers, ordem do graceful shutdown, replay, *upcaster*, a migração do `DROP`, regras de alerta disparando |
 | **E2E** | 83 | HTTP + PostgreSQL real | 401/400/404/409/422/426, anti-IDOR, ciclo de vida, histórico com autor, paginação, `X-Correlation-Id`, `X-Platform`/`X-App-Version`, `Idempotency-Key`, feature flags, `TRUST_PROXY_HOPS`, health checks |
-| **Streaming** | 13 | **Kafka + PostgreSQL reais** | Outbox → relay → tópico → consumer: chave, ordem, um trace só, DLT, redrive, dois grupos no mesmo tópico |
+| **Streaming** | 15 | **Kafka + PostgreSQL reais** | Outbox → relay → tópico → consumer: chave, ordem, um trace só, DLT, redrive, dois grupos no mesmo tópico |
 
 **Por que importa:** quase todo dev "escreve teste". Pouca gente testa uma *race condition* com 10 escritas
 simultâneas contra um banco real, ou prova que uma requisição não autorizada grava **zero** eventos. É a diferença
@@ -42,7 +42,7 @@ entre teste como cerimônia e teste como **garantia**.
 
 | | Unitário | Integração | E2E |
 |---|---|---|---|
-| Velocidade | ~5 s para os 503 | ~2 min | ~1,5 min |
+| Velocidade | ~5 s para os 506 | ~2 min | ~1,5 min |
 | Quando rodar | O tempo todo | Ao mexer em banco, Event Store, projeção | Ao mexer em controller, guard, módulo |
 | Pega | Regra errada, decisão errada | SQL, constraint, tipo de coluna, `ON CONFLICT` | Guard esquecido, módulo não importado, migração × código |
 
@@ -275,7 +275,7 @@ aleatória o broker anunciaria a porta interna. Por isso o helper escolhe uma po
 mapeia de forma fixa: anunciado e mapeado são o mesmo `localhost:<porta>` (o problema dos "dois listeners" do
 [Módulo 13](13-mensageria-kafka.md)).
 
-**Testes que provam que pegam o bug (mutação manual).** Dezessete testes do Módulo 13 foram conferidos quebrando o código
+**Testes que provam que pegam o bug (mutação manual).** Dezoito testes do Módulo 13 foram conferidos quebrando o código
 de propósito:
 
 | Mutação | Teste que falhou | O que mostrou |
@@ -292,6 +292,7 @@ de propósito:
 | `notifications` aceitando replay (13.6b) | Streaming "reconstrução do reports" | Notifica a atribuição de uma tarefa anterior à outbox. Na 1ª versão do teste, esta mutação **sobreviveu** (problema 16) |
 | Tirar o filtro de `redrive-group` do runner (13.6c) | Streaming "redrive" | O `reports` processa a mensagem reenviada ao `notifications` |
 | Tirar a consulta a `dlt_redrives` do redrive (13.6c) | Streaming "redrive" | A 2ª execução republica de novo, e só então falha na PK |
+| Tirar a guarda de versão da atribuição no `notifications` (problema 46 do Módulo 13) | Streaming "redrive de uma atribuição já trocada", 1 de integração e 2 unitários | O redrive avisa a pessoa errada, agora e na conclusão |
 | Reusar o produtor cuja conexão falhou (problema 45 do Módulo 13) | Streaming "relay no ar antes do Kafka" e 2 unitários do publisher | O cliente recusa o 2º `connect`: o relay fica preso mesmo com o Kafka no ar |
 | Voltar a janela do `ConsumerInfrastructureUnavailable` para `[1m]` (13.6d) | Integração "test rules" | O alerta deixa de disparar; o `promtool` diz qual e em que instante |
 | Nome de métrica errado no painel de mensageria (13.6d) | Unitário do dashboard | "No data" virando teste vermelho, como no painel da API |
@@ -349,9 +350,9 @@ e é por isso que a mutação acima foi conferida: o teste precisa ser visto fal
 | Primeira versão deste módulo | 13 | 8 | 12 + 1 `todo` |
 | Antes do Módulo 13 | 166 | 27 | 38 |
 | Fim do Módulo 13 (24/11/2026) | 272 | 71 | 49 |
-| **Hoje** (16/12/2026) | **503** | **99** | **83** |
+| **Hoje** (16/12/2026) | **506** | **101** | **83** |
 
-Mais **14 testes de streaming** (Kafka real), em ~105 s com as imagens em cache (o do DLT indisponível espera um
+Mais **15 testes de streaming** (Kafka real), em ~105 s com as imagens em cache (o do DLT indisponível espera um
 timeout real de 10 s do produtor; o do relay no ar antes do Kafka espera ~25 s até o cliente desistir da conexão). O crescimento depois do Módulo 13 veio do Módulo 14 (versão mínima, idempotência,
 feature flags, expand/contract) e das guardas de configuração dos Módulos 02 e 03 e da Etapa E: testes que leem
 manifestos e workflows, e um que **executa** o script de publicação da revisão por IA.

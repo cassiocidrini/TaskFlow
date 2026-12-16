@@ -2,8 +2,9 @@
  * Regras de notificação (`decide`) — Módulo 13.4. Função pura: evento + projeção local → decisão.
  *
  * Protege o comportamento que o usuário vê: quem é notificado de quê, que ninguém recebe notificação da própria
- * ação, que a projeção local acompanha o responsável (o `TaskCompleted` não o traz) e que um evento de tarefa que o
- * consumer não conhece não gera notificação com título inventado.
+ * ação, que a projeção local acompanha o responsável (o `TaskCompleted` não o traz), que uma atribuição mais velha que
+ * a guardada (redrive) não a desfaz e que um evento de tarefa que o consumer não conhece não gera notificação com
+ * título inventado.
  */
 import {
   decide,
@@ -35,23 +36,30 @@ const created = (assigneeId?: string): TaskEvent => ({
     ...(assigneeId ? { assigneeId } : {}),
   },
 });
-const assigned = (assigneeId: string, actorId = OWNER): TaskEvent => ({
+const assigned = (
+  assigneeId: string,
+  actorId = OWNER,
+  aggregateVersion = 2,
+): TaskEvent => ({
   ...envelope,
+  aggregateVersion,
   actorId,
   eventType: 'TaskAssigned',
   data: { assigneeId },
 });
 const completed = (actorId = OWNER): TaskEvent => ({
   ...envelope,
+  aggregateVersion: 4,
   actorId,
   eventType: 'TaskCompleted',
   data: { completedAt: '2026-11-10T12:00:00.000Z' },
 });
 
-const local = (assigneeId: string | null): LocalTask => ({
+const local = (assigneeId: string | null, assigneeVersion = 1): LocalTask => ({
   projectId: PROJECT,
   title: 'Conciliar pagamentos',
   assigneeId,
+  assigneeVersion,
 });
 
 describe('decide (regras de notificação)', () => {
@@ -73,11 +81,27 @@ describe('decide (regras de notificação)', () => {
   it('TaskAssigned: atualiza o responsável na projeção local e o notifica', () => {
     const decision = decide(assigned(BIA), local(ANA));
 
-    expect(decision.task).toEqual(local(BIA));
+    expect(decision.task).toEqual(local(BIA, 2));
     expect(decision.notification).toMatchObject({
       userId: BIA,
       type: 'TASK_ASSIGNED',
     });
+  });
+
+  it.each([
+    ['mais velha (v2 depois da v3)', 2],
+    ['a mesma versão', 3],
+  ])(
+    'TaskAssigned %s: superada, não muda o responsável nem notifica',
+    (_caso, version) => {
+      expect(decide(assigned(BIA, OWNER, version), local(ANA, 3))).toEqual({
+        stale: true,
+      });
+    },
+  );
+
+  it('linha anterior à coluna (versão 0): qualquer atribuição é aplicada', () => {
+    expect(decide(assigned(BIA), local(ANA, 0)).task).toEqual(local(BIA, 2));
   });
 
   it('TaskCompleted: notifica o responsável ATUAL (que vem da projeção local, não do evento)', () => {
