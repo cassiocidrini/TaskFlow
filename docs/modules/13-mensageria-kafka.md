@@ -366,9 +366,14 @@ pertence a **uma conexão**, e o pool do Prisma entrega uma conexão qualquer a 
 em conexões diferentes (lock preso, ou solto por engano). O de transação vive dentro da `$transaction` interativa
 (uma conexão só) e o Postgres o solta sozinho no COMMIT/ROLLBACK, inclusive se o processo morrer no meio.
 
-O custo: a transação fica aberta durante o envio ao Kafka. Por isso o produtor tem `message.timeout.ms` de 10 s (o
-padrão da librdkafka é **5 minutos**) e a transação, 20 s: uma falha do Kafka chega como erro de envio registrável,
-e não como transação abortada.
+O custo: a transação fica aberta durante a conexão e o envio ao Kafka. Por isso cada rodada espera a conexão por no
+máximo 5 s, o produtor tem `message.timeout.ms` de 10 s (o padrão da librdkafka é **5 minutos**) e a transação, 20 s:
+uma falha do Kafka chega como erro registrável na linha, e não como transação abortada.
+
+**Relay no ar antes do Kafka.** O `connect` do cliente leva ~80 s para desistir, e um produtor que desistiu não conecta
+nunca mais. Por isso a rodada que passa dos 5 s falha, mas a tentativa segue em segundo plano e a próxima rodada a
+reaproveita; quando o cliente desiste de vez, o produtor é descartado e a rodada seguinte cria outro (problema 45). Se
+o Kafka cai com o relay já conectado, é a librdkafka que reconecta.
 
 **At-least-once, onde a duplicata nasce.**
 
@@ -1472,6 +1477,7 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | 42 | **(execução guiada)** O `kafka-exporter` reiniciou 7.562 vezes com o Kafka desligado | `restart: unless-stopped`, e o `streaming:down` removia só o Kafka | `restart: on-failure:5`, e o `streaming:down` remove os dois |
 | 43 | **(execução guiada)** Com o SQS fora, o alerta dizia "banco indisponível" (e o banco estava bem) | O `ConsumerDatabaseUnavailable` é da 13.6d; a 13.7 passou a classificar também a falha do SQS como `infrastructure` | Renomeado para `ConsumerInfrastructureUnavailable`, com o texto citando banco ou fila |
 | 44 | **(execução guiada)** 12 tentativas "fracassadas" de enviar ao SQS geraram 25 pedidos na fila | O LocalStack estava congelado (`docker pause`), não desligado: os 24 envios que estouraram o tempo (2 por tentativa) esperavam na conexão e chegaram quando ele voltou. Timeout quer dizer "não sei", não "falhou" | Nenhuma mudança: a idempotência da Lambda descartou 24, e saiu **um** push. É a prova ao vivo de que ela é necessária |
+| 45 | **(manutenção)** Relay iniciado com o Kafka fora do ar não publicava mais nada, mesmo com o Kafka de volta: só um reinício resolvia. Nenhum evento se perdeu (ficaram na outbox) | O produtor do cliente só aceita um `connect`. Depois da falha definitiva (~80 s), todo lote recebia `Connect has already been called elsewhere`. Além disso, a 1ª conexão passava dos 20 s da transação, e a falha não chegava a `attempts`/`last_error` | Conexão que falha descarta o produtor, e o lote seguinte cria outro; cada rodada espera no máximo 5 s; o encerramento não espera conexão pendente. Teste de streaming com o broker subindo depois. Os testes anteriores só derrubavam o Kafka com o relay já conectado, caso que a librdkafka resolve |
 
 ---
 
@@ -1511,6 +1517,8 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | Mutação: lock trocado por `SELECT true` | 200 eventos viraram **400 envios** (teste de integração "duas réplicas") |
 | Testes novos | 19 unitários (loop, backoff, falha, busy, shutdown, headers, schema do ambiente), 6 de integração (lock, duas réplicas, falha, limpeza, métrica da fila), 2 de streaming (ponta a ponta com Kafka real; at-least-once com o mesmo `event-id`) |
 | Suítes | 194 unitários · 40 integração · 39 E2E · 2 streaming (~7 s) |
+| Relay iniciado 110 s antes do Kafka (16/12/2026) | Publicou 19 s depois de o broker ficar pronto, sem reinício (a espera é o backoff, de até 30 s). Antes do conserto (problema 45), seguia parado 70 s depois |
+| SIGTERM com a conexão ao Kafka pendente | Saída em 2,1 s |
 
 **13.4 — consumer `notifications`** (processos em `node dist/...`)
 

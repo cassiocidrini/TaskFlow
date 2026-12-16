@@ -48,7 +48,7 @@ npx tsc --noEmit && npm run lint && npm run test:unit
 # Testes com Docker (Testcontainers)
 npm run test:integration                # ~1 min
 npm run test:e2e                        # ~1,5 min
-npm run test:streaming                  # Kafka + Postgres reais (outbox → relay → tópico → consumers), ~1 min
+npm run test:streaming                  # Kafka + Postgres reais (outbox → relay → tópico → consumers), ~2 min
 npm test                                # unit, integration e e2e em sequência
 
 # Banco
@@ -101,7 +101,7 @@ Controller ─▶ CommandBus ─▶ Handler (1 linha) ─▶ TaskCommandRunner.r
 | `health/` | `/health/live`, `/health/ready`, `ShutdownState` (drenagem) | Liveness **nunca** consulta dependências; readiness não expõe detalhe de infraestrutura |
 | `common/lifecycle/` | Encerramento do OTel pelo ciclo de vida do Nest; `armShutdownWatchdog` (API e relay) | `telemetry-registry.ts` não pode ter imports (é carregado pelo `tracing.ts`, antes de tudo) |
 | `common/telemetry/start-telemetry.ts` | `startTelemetry({ serviceName, metricsPort })` | Chamado por um arquivo de bootstrap por processo (`tracing.ts` = API/9464, `relay-tracing.ts` = relay/9465); só importa OTel, zod e arquivos sem dependências |
-| `relay.ts` + `outbox-relay/` | Processo do relay (`createApplicationContext`): `OutboxRelay` (loop), `OutboxStore` (advisory lock de transação), porta `MessagePublisher` → `KafkaMessagePublisher` | Um lote por vez (lock); nunca `SKIP LOCKED` (quebra a ordem por tarefa); falha = lote inteiro volta; relay genérico, não conhece Task |
+| `relay.ts` + `outbox-relay/` | Processo do relay (`createApplicationContext`): `OutboxRelay` (loop), `OutboxStore` (advisory lock de transação), porta `MessagePublisher` → `KafkaMessagePublisher` | Um lote por vez (lock); nunca `SKIP LOCKED` (quebra a ordem por tarefa); falha = lote inteiro volta; produtor Kafka só conecta uma vez (falhou: cria outro, espera de 5 s por rodada); relay genérico, não conhece Task |
 | `replay.ts` + `replay/` | Comando `npm run replay` (`--aggregate <id>`): republica o Event Store **pela outbox** (`replay = true`), com o mesmo mapper da API e o envelope original | Todo escritor da outbox pega `lockAggregateForOutbox` antes de gravar (senão a ordem por tarefa quebra); reconstruir projeção = runbook do Módulo 13 |
 | `redrive.ts` + `redrive/` | Comando `npm run redrive -- --group <g>` (`--dry-run`, `--include-permanent`, `--by`): DLT → tópico de origem com `redrive-group` | Política por grupo em `redrive-policy.ts`; só `exhausted` por padrão; ack do tópico ANTES de gravar `dlt_redrives`; o runner ignora `redrive-group` de outro grupo |
 | `config/relay-env.schema.ts`, `config/consumer-env.schema.ts` | Ambiente do relay e dos consumers (sem `JWT_SECRET`) | Campo comum aos processos reaproveita `envSchema.shape.X` / `relayEnvSchema.shape.KAFKA_BROKERS` |
