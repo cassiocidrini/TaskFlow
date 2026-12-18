@@ -29,8 +29,8 @@ export interface ConsumedMessage {
 
 /**
  * Resultado do processamento de uma mensagem, que vira o label `result` da métrica. Exemplos: `processed`,
- * `duplicate` (o consumer já tinha processado o evento), `ignored` (tipo ou versão que não interessam) e
- * {@link DEAD_LETTERED}, que o próprio runner produz.
+ * `duplicate` (o consumer já tinha processado o evento), `stale` (evento superado por um mais novo, já aplicado),
+ * `ignored` (tipo ou versão que não interessam) e {@link DEAD_LETTERED}, que o próprio runner produz.
  */
 export type HandleResult = string;
 
