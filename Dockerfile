@@ -17,10 +17,11 @@ FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683e
 # (CVE-2026-107494, CVE-2026-124709) e o busybox (CVE-2026-140044), e até o node:24.23.0 (01/12) vem com as versões
 # antigas. Vulnerabilidade do sistema se CORRIGE, nunca vira exceção (ADR-0016). Só estes pacotes e nestas versões
 # exatas (o mesmo build sempre, DL3018), e não um `apk upgrade` geral. Quando uma base nova já trouxer estas versões
-# (o Dependabot propõe), esta linha sai: o Trivy passa sem ela
+# (o Dependabot propõe), esta linha sai: o Trivy passa sem ela. O Alpine guarda só a última revisão de cada pacote:
+# quando sai uma nova, a fixada some e o build quebra (`apk add` com exit 4). Atualizar aqui (Módulo 03, problema 31)
 RUN apk add --no-cache --upgrade \
       libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
-      busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32
+      busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35
 WORKDIR /app
 
 # ============================================================
