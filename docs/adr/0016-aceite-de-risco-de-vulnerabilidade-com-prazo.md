@@ -73,7 +73,10 @@ O portão do npm passa a ser um script próprio (`npm run security:audit`), sem 
 - **Manutenção:** duas listas (JSON e YAML) e a revisão a cada vencimento. O teste impede que divirjam, não que alguém
   renove sem reanalisar.
 - **Versões do Alpine fixadas no `Dockerfile`:** quando o Alpine publicar uma revisão nova, a versão fixada sai do
-  repositório e o build quebra. A linha deve sair assim que uma base nova do Node trouxer as correções.
+  repositório e o build quebra. A linha deve sair assim que uma base nova do Node trouxer as correções. Aconteceu em
+  18/12/2026 (busybox `1.37.0-r32` → `r35`, [Módulo 03, problema 31](../modules/03-ci-cd-github-actions.md)): a `main`
+  ficou vermelha no job da imagem, e a correção foi trocar a revisão fixada. A versão exata continua (o build testado é
+  o publicado); `>=` evitaria a quebra ao custo de cada build poder instalar uma revisão diferente.
 
 ## Revisitar quando
 
