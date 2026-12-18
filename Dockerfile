@@ -12,7 +12,7 @@
 # Tag exata E digest: a mesma imagem base em todo build. Tag móvel (`node:24-alpine`) muda por baixo sem nenhum
 # commit, e o build de amanhã deixa de ser o que foi testado hoje.
 # Escrita UMA vez, num estágio `base` (e não num ARG: o hadolint e o Dependabot não leem a tag dentro de `${...}`).
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 # Correções do SISTEMA que a imagem oficial do Node ainda não traz (dez/2026): o Trivy cobrou o openssl
 # (CVE-2026-107494, CVE-2026-124709) e o busybox (CVE-2026-140044), e até o node:24.23.0 (01/12) vem com as versões
 # antigas. Vulnerabilidade do sistema se CORRIGE, nunca vira exceção (ADR-0016). Só estes pacotes e nestas versões
