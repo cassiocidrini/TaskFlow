@@ -35,7 +35,7 @@ services:
       - MEMORY_MAX_TRACES=20000
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     container_name: taskflow-prometheus
     ports:
       - "9090:9090"

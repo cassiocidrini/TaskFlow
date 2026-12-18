@@ -64,6 +64,9 @@ regra está no código, não só neste documento.
 - **A guarda de versão impede o redrive** do DLT para o `reports`: a mensagem reenviada chega atrás de versões mais
   novas e é tratada como duplicata. O caminho, para esse grupo, é a reconstrução pelo replay
   ([ADR-0006](0006-retry-classificado-e-dlt-por-grupo.md)).
+- **A tabela de marcas não reconhece um evento velho**, só o repetido. No `notifications`, o redrive de uma atribuição já
+  trocada avisava a pessoa errada; desde 16/12/2026, a projeção local guarda também a versão da atribuição (problema 46
+  do [Módulo 13](../modules/13-mensageria-kafka.md)).
 - Toda transação de consumer paga uma escrita a mais (a marca) ou um lock de linha (a guarda).
 - **Efeito externo não é coberto pela marca no Postgres:** chamar uma API de fora dentro da transação não desfaz a
   chamada no rollback. Para isso, a idempotência vai para a ponta: é o que a Lambda do push faz

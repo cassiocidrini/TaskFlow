@@ -13,6 +13,21 @@ import { MessagePublisher, type OutgoingMessage } from './message-publisher';
 export const SEND_TIMEOUT_MS = 10_000;
 
 /**
+ * Quanto uma rodada do relay espera pela conexão. Com o Kafka fora, o `connect` do cliente leva ~80 s para desistir
+ * (medido: 6 tentativas internas de ~12 s), muito além da transação do relay (20 s) e do prazo do encerramento (8 s
+ * por padrão). Passado este prazo, a rodada falha e a conexão segue em segundo plano: a próxima rodada a reaproveita.
+ * Somado ao `SEND_TIMEOUT_MS`, precisa caber no `RELAY_TRANSACTION_TIMEOUT_MS`.
+ */
+export const CONNECT_WAIT_MS = 5_000;
+
+/** Um produtor e a única conexão que ele pode tentar. `ready` rejeita quando o cliente desiste. */
+interface Connection {
+  producer: KafkaJS.Producer;
+  ready: Promise<void>;
+  connected: boolean;
+}
+
+/**
  * Adapter Kafka da porta {@link MessagePublisher}, sobre `@confluentinc/kafka-javascript` (API compatível com
  * KafkaJS, núcleo librdkafka).
  *
@@ -21,8 +36,14 @@ export const SEND_TIMEOUT_MS = 10_000;
  * NÃO cobre: o relay cair depois do ack e antes do COMMIT da outbox. O processo novo é outro produtor e republica
  * o lote; quem resolve essa duplicata é o consumer, pelo `eventId` (13.4).
  *
- * Conexão preguiçosa: o relay sobe mesmo com o Kafka fora do ar, e cada lote tenta conectar de novo (com o backoff
- * do relay). Derrubar o processo no boot só trocaria "fila acumulando" por "processo reiniciando em loop".
+ * Conexão preguiçosa: o relay sobe mesmo com o Kafka fora do ar, e cada lote espera a conexão por no máximo
+ * {@link CONNECT_WAIT_MS} (com o backoff do relay entre eles). Derrubar o processo no boot só trocaria "fila
+ * acumulando" por "processo reiniciando em loop".
+ *
+ * **Um produtor só conecta uma vez:** depois que o `connect` falha de vez, o cliente recusa qualquer outro na mesma
+ * instância ("Connect has already been called elsewhere"), mesmo com o Kafka de volta. Por isso a falha descarta o
+ * produtor, e o próximo lote cria outro (Módulo 13, problema 45). Se o Kafka cai DEPOIS de conectado, nada disto
+ * entra em cena: a librdkafka reconecta sozinha.
  */
 @Injectable()
 export class KafkaMessagePublisher
@@ -30,12 +51,12 @@ export class KafkaMessagePublisher
   implements BeforeApplicationShutdown
 {
   private readonly logger = new Logger(KafkaMessagePublisher.name);
-  private readonly producer: KafkaJS.Producer;
-  private connected?: Promise<void>;
+  private readonly kafka: KafkaJS.Kafka;
+  private connection?: Connection;
 
   constructor(config: ConfigService<RelayEnv, true>) {
     super();
-    const kafka = new KafkaJS.Kafka({
+    this.kafka = new KafkaJS.Kafka({
       kafkaJS: {
         brokers: config.get('KAFKA_BROKERS', { infer: true }),
         clientId: 'taskflow-outbox-relay',
@@ -43,17 +64,13 @@ export class KafkaMessagePublisher
         logger: toKafkaLogger(this.logger),
       },
     });
-    this.producer = kafka.producer({
-      'message.timeout.ms': SEND_TIMEOUT_MS,
-      kafkaJS: { idempotent: true },
-    });
   }
 
   async publish(messages: readonly OutgoingMessage[]): Promise<void> {
     if (messages.length === 0) {
       return;
     }
-    await this.ensureConnected();
+    const producer = await this.connectedProducer();
 
     // Agrupa por tópico preservando a ordem do lote dentro de cada tópico (a ordem que importa é por chave)
     const byTopic = new Map<string, KafkaJS.Message[]>();
@@ -68,7 +85,7 @@ export class KafkaMessagePublisher
     }
 
     // Resolve só quando TODAS foram confirmadas pelo broker (acks=all); qualquer falha rejeita o lote inteiro
-    await this.producer.sendBatch({
+    await producer.sendBatch({
       topicMessages: [...byTopic].map(([topic, topicMessages]) => ({
         topic,
         messages: topicMessages,
@@ -76,13 +93,16 @@ export class KafkaMessagePublisher
     });
   }
 
-  /** Descarrega o que estiver no buffer do produtor ANTES de o Prisma e o OTel fecharem (ordem do Nest). */
+  /**
+   * Descarrega o que estiver no buffer do produtor ANTES de o Prisma e o OTel fecharem (ordem do Nest). Conexão ainda
+   * em andamento não é esperada: nada foi enviado por ela, e abortá-la leva ~11 s, mais que o prazo do encerramento.
+   */
   async beforeApplicationShutdown(): Promise<void> {
-    if (!this.connected) {
+    if (!this.connection?.connected) {
       return;
     }
     try {
-      await this.producer.disconnect();
+      await this.connection.producer.disconnect();
       this.logger.log('Produtor Kafka desconectado');
     } catch (error) {
       this.logger.warn(
@@ -91,11 +111,61 @@ export class KafkaMessagePublisher
     }
   }
 
-  private async ensureConnected(): Promise<void> {
-    this.connected ??= this.producer.connect().catch((error: unknown) => {
-      this.connected = undefined; // a próxima rodada tenta de novo
-      throw error;
+  /** Um produtor novo a cada conexão. Método próprio para os testes trocarem o produtor ou encurtarem as tentativas. */
+  protected createProducer(
+    options: KafkaJS.ProducerConfig = {},
+  ): KafkaJS.Producer {
+    return this.kafka.producer({
+      'message.timeout.ms': SEND_TIMEOUT_MS,
+      kafkaJS: { ...options, idempotent: true },
     });
-    await this.connected;
+  }
+
+  private async connectedProducer(): Promise<KafkaJS.Producer> {
+    const connection = (this.connection ??= this.connect());
+    await waitAtMost(CONNECT_WAIT_MS, connection.ready);
+    return connection.producer;
+  }
+
+  private connect(): Connection {
+    const producer = this.createProducer();
+    const connection: Connection = {
+      producer,
+      connected: false,
+      ready: producer.connect().then(
+        () => {
+          connection.connected = true;
+        },
+        (error: unknown) => {
+          this.connection = undefined; // produtor inutilizado: o próximo lote cria outro
+          throw error;
+        },
+      ),
+    };
+    return connection;
+  }
+}
+
+/**
+ * Espera `promise` por até `ms`. Estourar o prazo não a cancela: ela continua, e a próxima chamada volta a esperá-la.
+ * Se ela rejeitar depois do prazo, não vira `unhandledRejection`: o `Promise.race` já a deixou com tratamento.
+ */
+async function waitAtMost(ms: number, promise: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `Kafka inalcançável: sem conexão após ${ms} ms (a tentativa continua em segundo plano)`,
+          ),
+        ),
+      ms,
+    );
+  });
+  try {
+    await Promise.race([promise, deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }

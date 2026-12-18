@@ -3,9 +3,9 @@ import { Prisma, type OutboxMessage as OutboxRow } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Tempo máximo de uma transação do relay (lock + leitura + envio ao Kafka + UPDATE). Maior que o timeout de envio
- * do produtor (`SEND_TIMEOUT_MS` do `KafkaMessagePublisher`), para que uma falha do Kafka chegue como erro de envio,
- * registrável, e não como transação abortada pelo Prisma.
+ * Tempo máximo de uma transação do relay (lock + leitura + conexão e envio ao Kafka + UPDATE). Maior que a soma da
+ * espera pela conexão com o timeout de envio (`CONNECT_WAIT_MS` + `SEND_TIMEOUT_MS` do `KafkaMessagePublisher`), para
+ * que uma falha do Kafka chegue como erro registrável na linha, e não como transação abortada pelo Prisma.
  */
 export const RELAY_TRANSACTION_TIMEOUT_MS = 20_000;
 

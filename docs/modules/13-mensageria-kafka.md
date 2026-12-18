@@ -366,9 +366,14 @@ pertence a **uma conexão**, e o pool do Prisma entrega uma conexão qualquer a 
 em conexões diferentes (lock preso, ou solto por engano). O de transação vive dentro da `$transaction` interativa
 (uma conexão só) e o Postgres o solta sozinho no COMMIT/ROLLBACK, inclusive se o processo morrer no meio.
 
-O custo: a transação fica aberta durante o envio ao Kafka. Por isso o produtor tem `message.timeout.ms` de 10 s (o
-padrão da librdkafka é **5 minutos**) e a transação, 20 s: uma falha do Kafka chega como erro de envio registrável,
-e não como transação abortada.
+O custo: a transação fica aberta durante a conexão e o envio ao Kafka. Por isso cada rodada espera a conexão por no
+máximo 5 s, o produtor tem `message.timeout.ms` de 10 s (o padrão da librdkafka é **5 minutos**) e a transação, 20 s:
+uma falha do Kafka chega como erro registrável na linha, e não como transação abortada.
+
+**Relay no ar antes do Kafka.** O `connect` do cliente leva ~80 s para desistir, e um produtor que desistiu não conecta
+nunca mais. Por isso a rodada que passa dos 5 s falha, mas a tentativa segue em segundo plano e a próxima rodada a
+reaproveita; quando o cliente desiste de vez, o produtor é descartado e a rodada seguinte cria outro (problema 45). Se
+o Kafka cai com o relay já conectado, é a librdkafka que reconecta.
 
 **At-least-once, onde a duplicata nasce.**
 
@@ -459,7 +464,8 @@ o que usa:
 **Projeção local, em vez de perguntar ao produtor.** O `TaskAssigned` e o `TaskCompleted` não trazem o título nem
 (no caso do `Completed`) o responsável. Consultar as tabelas da API acoplaria os dois contextos (e, entre serviços,
 seria uma chamada síncrona a cada mensagem). O consumer guarda o que precisa em `notification_tasks`, alimentada pelos
-próprios eventos. Funciona porque a **ordem por chave** garante o `TaskCreated` antes dos outros eventos da tarefa.
+próprios eventos. Funciona porque a **ordem por chave** garante o `TaskCreated` antes dos outros eventos da tarefa. O
+redrive (13.6c) quebra essa ordem, e por isso a projeção guarda também a versão da atribuição (`assignee_version`).
 
 **Paralelismo e ordem.** As 3 partições são processadas em paralelo (`partitionsConsumedConcurrently: 3`); dentro de
 cada uma, uma mensagem por vez. Mais de 3 réplicas do consumer ficariam ociosas: cada partição é lida por no máximo
@@ -769,6 +775,11 @@ com chave, corpo e headers originais (inclusive `event-id`, que mantém a idempo
   guarda de versão a descarta como duplicata: o redrive "funcionaria" sem efeito nenhum, o pior tipo de falha. Cada
   grupo declara a sua política ([`redrive-policy.ts`](../../src/redrive/redrive-policy.ts)), e o comando sai com erro
   apontando o runbook de reconstrução (13.6b). Grupo sem política também é recusado.
+- **Uma atribuição velha não desfaz a nova** (problema 46). A mensagem reenviada chega depois das mais novas, e a tabela de
+  marcas não ajuda: ela reconhece o **mesmo** evento, não um evento **velho**. O `notification_tasks` guarda a versão do
+  evento que definiu o responsável; um `TaskAssigned` com versão igual ou menor sai como `stale`, sem notificar. A
+  comparação é com a última **atribuição**, e não com a última versão da tarefa (a guarda do `reports`): se a tarefa só
+  foi concluída nesse meio-tempo, a pessoa atribuída ainda precisa saber.
 - **Auditoria em tabela** (`dlt_redrives`: grupo, posição no DLT, `event_id`, motivo, `requested_by`, quando). Responde
   "quem reenviou o quê, e quando", e **rodar de novo não reenvia** o que já foi. A linha é gravada **depois** do ack do
   tópico de origem: um crash entre os dois reenvia de novo na próxima execução, o que a idempotência do consumer
@@ -1369,7 +1380,7 @@ curl -s localhost:9308/metrics | grep kafka_consumergroup_lag      # lag pelo br
 - Testar as regras sem subir nada além do Docker:
 
 ```bash
-docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.16.0 \
+docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 \
   test rules alerts.test.yml
 ```
 
@@ -1472,6 +1483,8 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | 42 | **(execução guiada)** O `kafka-exporter` reiniciou 7.562 vezes com o Kafka desligado | `restart: unless-stopped`, e o `streaming:down` removia só o Kafka | `restart: on-failure:5`, e o `streaming:down` remove os dois |
 | 43 | **(execução guiada)** Com o SQS fora, o alerta dizia "banco indisponível" (e o banco estava bem) | O `ConsumerDatabaseUnavailable` é da 13.6d; a 13.7 passou a classificar também a falha do SQS como `infrastructure` | Renomeado para `ConsumerInfrastructureUnavailable`, com o texto citando banco ou fila |
 | 44 | **(execução guiada)** 12 tentativas "fracassadas" de enviar ao SQS geraram 25 pedidos na fila | O LocalStack estava congelado (`docker pause`), não desligado: os 24 envios que estouraram o tempo (2 por tentativa) esperavam na conexão e chegaram quando ele voltou. Timeout quer dizer "não sei", não "falhou" | Nenhuma mudança: a idempotência da Lambda descartou 24, e saiu **um** push. É a prova ao vivo de que ela é necessária |
+| 45 | **(manutenção)** Relay iniciado com o Kafka fora do ar não publicava mais nada, mesmo com o Kafka de volta: só um reinício resolvia. Nenhum evento se perdeu (ficaram na outbox) | O produtor do cliente só aceita um `connect`. Depois da falha definitiva (~80 s), todo lote recebia `Connect has already been called elsewhere`. Além disso, a 1ª conexão passava dos 20 s da transação, e a falha não chegava a `attempts`/`last_error` | Conexão que falha descarta o produtor, e o lote seguinte cria outro; cada rodada espera no máximo 5 s; o encerramento não espera conexão pendente. Teste de streaming com o broker subindo depois. Os testes anteriores só derrubavam o Kafka com o relay já conectado, caso que a librdkafka resolve |
+| 46 | **(manutenção)** Redrive de uma atribuição depois de uma reatribuição: a pessoa antiga era avisada, e a conclusão da tarefa também ia para ela, e não para o responsável atual | O `TaskAssigned` sempre sobrescrevia o responsável na projeção local. A idempotência por `eventId` reconhece repetição, não ordem, e a doc dizia que o redrive fora de ordem "só atrasa o aviso" | Coluna `assignee_version` em `notification_tasks`: atribuição com versão igual ou menor é `stale`. Os testes de integração usavam `aggregateVersion: 1` em todos os eventos, o que escondia a ordem; agora usam versões reais |
 
 ---
 
@@ -1511,6 +1524,8 @@ usuários, espere a janela ou use um UUID qualquer como `assigneeId` (a notifica
 | Mutação: lock trocado por `SELECT true` | 200 eventos viraram **400 envios** (teste de integração "duas réplicas") |
 | Testes novos | 19 unitários (loop, backoff, falha, busy, shutdown, headers, schema do ambiente), 6 de integração (lock, duas réplicas, falha, limpeza, métrica da fila), 2 de streaming (ponta a ponta com Kafka real; at-least-once com o mesmo `event-id`) |
 | Suítes | 194 unitários · 40 integração · 39 E2E · 2 streaming (~7 s) |
+| Relay iniciado 110 s antes do Kafka (16/12/2026) | Publicou 19 s depois de o broker ficar pronto, sem reinício (a espera é o backoff, de até 30 s). Antes do conserto (problema 45), seguia parado 70 s depois |
+| SIGTERM com a conexão ao Kafka pendente | Saída em 2,1 s |
 
 **13.4 — consumer `notifications`** (processos em `node dist/...`)
 
@@ -1597,6 +1612,9 @@ LISTEN/NOTIFY"). Sem o span `create`, esse tempo não apareceria em lugar nenhum
 | Consumer de notificações com a limpeza ligada | Sobe e limpa na subida (nada a apagar: marcas de hoje), sem erro; encerra limpo |
 | **Mutação:** sem o filtro de `redrive-group` | O `reports` processa a mensagem reenviada ao `notifications` |
 | **Mutação:** sem a consulta a `dlt_redrives` | A 2ª execução republica de novo e só então falha na PK |
+| Redrive de uma atribuição já trocada (16/12/2026, problema 46) | `stale`: ninguém é avisado dela, e a conclusão vai ao responsável atual. Antes do conserto, a pessoa antiga recebia as duas notificações |
+| **Mutação:** sem a guarda de versão da atribuição | Falham 2 unitários, 1 de integração e 1 de streaming |
+| **Mutação:** guarda pela versão da **tarefa**, como no `reports` | Falha o de integração "depois da conclusão, sem reatribuição": a pessoa atribuída nunca saberia |
 | Testes novos | 6 unitários (decisão do redrive, política, retenção), 4 de integração (limpeza: corte, grupo, lotes, start/stop), 1 de streaming (o ciclo completo) |
 | Suítes | 267 unitários · 68 integração · 49 E2E · 13 streaming (~72 s, 3 execuções estáveis) |
 
@@ -1690,8 +1708,13 @@ LISTEN/NOTIFY"). Sem o span `create`, esse tempo não apareceria em lugar nenhum
   O próximo passo seria contadores particionados (N linhas por projeto, somadas na leitura).
 - **Redrive é manual e por grupo inteiro:** sem filtro por tarefa ou período, e sem disparo automático depois de um
   deploy. Pelo `--dry-run`, quem opera vê antes o que vai sair.
-- **A mensagem reenviada chega fora de ordem** (depois das mais novas da mesma tarefa). Para o `notifications` isso só
-  atrasa o aviso; para projeções com guarda de versão, o redrive é recusado e o caminho é a reconstrução.
+- **A mensagem reenviada chega fora de ordem** (depois das mais novas da mesma tarefa). No `notifications`, uma atribuição
+  já trocada é descartada como `stale`, e as outras só atrasam o aviso; para projeções com guarda de versão da tarefa, o
+  redrive é recusado e o caminho é a reconstrução.
+- **Um `TaskCreated` no DLT ainda perde a atribuição seguinte:** ela encontra a tarefa desconhecida e sai sem efeito, e o
+  redrive do `TaskCreated` restaura o responsável da criação. Resolver pede título opcional na projeção local.
+- **Linhas de `notification_tasks` anteriores à coluna** têm `assignee_version = 0` e só ficam protegidas na próxima
+  atribuição. Um backfill leria `events`, que é de outro contexto.
 - **O DLT troca ordem por disponibilidade:** as mensagens seguintes da mesma tarefa passam sem a desviada (ver "O
   trade-off honesto"). Estacionar a chave fica registrado, não implementado.
 - **Banco fora para a partição inteira, por quanto tempo durar**, e a volta leva até 30 s (o teto do backoff). É a

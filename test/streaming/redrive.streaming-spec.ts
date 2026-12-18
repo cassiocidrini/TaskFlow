@@ -6,7 +6,8 @@
  * - `--dry-run` não publica nem grava auditoria;
  * - só o grupo que falhou processa a mensagem reenviada: o `reports`, no mesmo tópico, a ignora (`redrive-group`);
  * - rodar de novo não reenvia o que já foi (tabela `dlt_redrives`, com quem pediu);
- * - `permanent` (contrato violado) só sai com `includePermanent`, e falha igual: volta ao DLT.
+ * - `permanent` (contrato violado) só sai com `includePermanent`, e falha igual: volta ao DLT;
+ * - uma atribuição reenviada DEPOIS de uma reatribuição não avisa a pessoa errada (problema 46 do Módulo 13).
  */
 import { randomUUID } from 'node:crypto';
 import { KafkaJS } from '@confluentinc/kafka-javascript';
@@ -290,5 +291,65 @@ describe('Redrive do DLT (streaming)', () => {
       'a permanent voltar ao DLT',
     );
     expect(await prisma.notification.count({ where: { taskId } })).toBe(1);
+  });
+
+  it('redrive de uma atribuição já trocada: ninguém é avisado dela, e a conclusão vai ao responsável atual', async () => {
+    const BIA = randomUUID();
+    const dltBefore = await messagesIn(NOTIFICATIONS_DLT);
+    const taskId = buggyTask; // a tarefa que o "bug" derruba
+    const late = event(taskId, 3, 'TaskAssigned', { assigneeId: BIA });
+    // Guardado ANTES do envio: o cliente Kafka altera os headers do objeto, e o Prisma ignora um filtro `undefined`
+    const lateEventId = late.headers['event-id'];
+
+    bugActive = true;
+    await producer.send({ topic: TASK_EVENTS_TOPIC, messages: [late] });
+    await waitFor(
+      async () => (await messagesIn(NOTIFICATIONS_DLT)) === dltBefore + 1,
+      'a atribuição da Bia ir ao DLT',
+    );
+    bugActive = false;
+
+    // A vida segue sem ela: a tarefa volta para a Ana
+    const current = event(taskId, 4, 'TaskAssigned', { assigneeId: ANA });
+    await producer.send({ topic: TASK_EVENTS_TOPIC, messages: [current] });
+    await waitFor(
+      async () => (await lagOf('notifications')) === 0,
+      'a reatribuição ser processada',
+    );
+
+    await expect(
+      redriver.redrive({ group: 'notifications', requestedBy: 'ana' }),
+    ).resolves.toMatchObject({ redriven: 1 });
+    await producer.send({
+      topic: TASK_EVENTS_TOPIC,
+      messages: [
+        event(taskId, 5, 'TaskCompleted', {
+          completedAt: new Date().toISOString(),
+        }),
+      ],
+    });
+    await waitFor(
+      async () =>
+        (await prisma.notification.count({
+          where: { taskId, type: 'TASK_COMPLETED' },
+        })) === 1,
+      'a notificação da conclusão',
+    );
+
+    // A reenviada foi tratada (marcada), sem efeito nenhum
+    expect(
+      await prisma.processedEvent.count({
+        where: {
+          consumerGroup: 'notifications',
+          eventId: lateEventId,
+        },
+      }),
+    ).toBe(1);
+    expect(await prisma.notification.count({ where: { userId: BIA } })).toBe(0);
+    expect(
+      await prisma.notification.findFirstOrThrow({
+        where: { taskId, type: 'TASK_COMPLETED' },
+      }),
+    ).toMatchObject({ userId: ANA });
   });
 });
