@@ -32,6 +32,10 @@ export const NOTIFICATIONS_GROUP = 'notifications';
  * Duas entregas SIMULTÂNEAS do mesmo evento (rebalance no meio do processamento) também ficam corretas: o segundo
  * INSERT espera o lock da PK até o primeiro COMMIT e então não insere nada.
  *
+ * **Repetição não é ordem.** A marca reconhece o MESMO evento, não um evento VELHO: uma atribuição que volta pelo redrive
+ * depois de uma reatribuição tem outro `eventId`. Quem a barra é a versão da atribuição (ver {@link decide}), e o
+ * resultado é `stale`: marcada como processada, sem efeito.
+ *
  * **O push (Módulo 13.7): o fato fica aqui, o trabalho vai para a fila.** A notificação gravada é o fato; enviar o
  * push é trabalho para fazer uma vez, e vai para o SQS ({@link PushQueue}) DENTRO da transação, antes do COMMIT:
  * - fila fora → `InfrastructureError` → rollback (nem marca nem notificação) → o runner tenta de novo;
@@ -77,6 +81,12 @@ export class NotificationsHandler {
         where: { taskId: event.aggregateId },
       });
       const decision = decide(event, current);
+      if (decision.stale) {
+        this.logger.log(
+          `${event.eventType} v${event.aggregateVersion} da tarefa ${event.aggregateId} superado por uma atribuição mais nova (v${current?.assigneeVersion}): nada a notificar`,
+        );
+        return 'stale';
+      }
 
       if (decision.task) {
         await tx.notificationTask.upsert({

@@ -161,6 +161,9 @@ model NotificationTask {
   projectId  String   @map("project_id") @db.Uuid
   title      String
   assigneeId String?  @map("assignee_id") @db.Uuid
+  // `aggregateVersion` do evento que definiu o responsável (não a última da tarefa): uma atribuição mais velha,
+  // reenviada pelo redrive, não sobrescreve a atual. 0 = linha anterior a esta coluna, versão desconhecida
+  assigneeVersion Int @default(0) @map("assignee_version")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
   @@map("notification_tasks")
