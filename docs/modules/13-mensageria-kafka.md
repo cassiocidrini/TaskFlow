@@ -1380,7 +1380,7 @@ curl -s localhost:9308/metrics | grep kafka_consumergroup_lag      # lag pelo br
 - Testar as regras sem subir nada além do Docker:
 
 ```bash
-docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.16.0 \
+docker run --rm -v "$PWD/prometheus:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.17.0 \
   test rules alerts.test.yml
 ```
 
