@@ -7,6 +7,7 @@
  * - marca e efeito são atômicos: se o efeito falha, `processed_events` NÃO fica marcado, e a reentrega processa
  *   (o contrário perderia a notificação para sempre);
  * - a projeção local leva o responsável do `TaskAssigned` até o `TaskCompleted`;
+ * - uma atribuição VELHA que chega atrasada (redrive) não desfaz a nova, mas ainda avisa se nenhuma outra a superou;
  * - tipo ignorado não escreve nada;
  * - o push (Módulo 13.7) é enfileirado DENTRO da transação: fila fora desfaz marca e notificação (a reentrega
  *   processa tudo de novo), e duplicata não enfileira outra vez. Fila falsa que grava ou falha: o SQS de verdade é
@@ -85,12 +86,12 @@ describe('NotificationsHandler (integração)', () => {
       message(
         'TaskAssigned',
         { assigneeId: ANA },
-        { taskId, aggregateId: taskId },
+        { taskId, aggregateId: taskId, aggregateVersion: 2 },
       ),
       message(
         'TaskCompleted',
         { completedAt: new Date().toISOString() },
-        { taskId, aggregateId: taskId },
+        { taskId, aggregateId: taskId, aggregateVersion: 3 },
       ),
     ];
   };
@@ -172,6 +173,71 @@ describe('NotificationsHandler (integração)', () => {
 
     await expect(handler.handle(assigned)).resolves.toBe('processed'); // a reentrega do Kafka
     expect(await prisma.notification.count()).toBe(1);
+  });
+
+  describe('atribuição que volta fora de ordem (redrive, problema 46)', () => {
+    const BIA = randomUUID();
+    const recipients = async () =>
+      (
+        await prisma.notification.findMany({ orderBy: { createdAt: 'asc' } })
+      ).map((n) => [n.userId, n.type]);
+    const ofTask = (aggregateId: string, aggregateVersion: number) => ({
+      aggregateId,
+      aggregateVersion,
+    });
+
+    it('depois de uma reatribuição: stale, e a conclusão avisa o responsável atual', async () => {
+      const taskId = randomUUID();
+      const late = message(
+        'TaskAssigned',
+        { assigneeId: BIA },
+        ofTask(taskId, 2),
+      );
+      await handler.handle(
+        message('TaskCreated', { title: 'Conciliar' }, ofTask(taskId, 1)),
+      );
+      await handler.handle(
+        message('TaskAssigned', { assigneeId: ANA }, ofTask(taskId, 3)),
+      );
+
+      await expect(handler.handle(late)).resolves.toBe('stale');
+      // Tratada: se o Kafka a reentregar, é duplicata
+      await expect(handler.handle(late)).resolves.toBe('duplicate');
+      await handler.handle(
+        message(
+          'TaskCompleted',
+          { completedAt: new Date().toISOString() },
+          ofTask(taskId, 4),
+        ),
+      );
+
+      expect(await recipients()).toEqual([
+        [ANA, 'TASK_ASSIGNED'],
+        [ANA, 'TASK_COMPLETED'],
+      ]);
+      expect(pushQueue.sent.map((p) => p.userId)).toEqual([ANA, ANA]);
+    });
+
+    it('depois da conclusão, sem reatribuição: ainda vale, e a pessoa é avisada', async () => {
+      const taskId = randomUUID();
+      await handler.handle(
+        message('TaskCreated', { title: 'Conciliar' }, ofTask(taskId, 1)),
+      );
+      await handler.handle(
+        message(
+          'TaskCompleted',
+          { completedAt: new Date().toISOString() },
+          ofTask(taskId, 3),
+        ),
+      );
+
+      await expect(
+        handler.handle(
+          message('TaskAssigned', { assigneeId: BIA }, ofTask(taskId, 2)),
+        ),
+      ).resolves.toBe('processed');
+      expect(await recipients()).toEqual([[BIA, 'TASK_ASSIGNED']]);
+    });
   });
 
   it('tipo que não gera notificação: ignored, sem escrever nada', async () => {

@@ -24,9 +24,11 @@ export interface TestKafka {
  * (`advertised.listeners`, ver Módulo 13). Com porta aleatória do Docker, o broker anunciaria a porta INTERNA, que o
  * host não alcança. Por isso a porta do host é escolhida ANTES de subir e mapeada de forma fixa: o anunciado e o
  * mapeado são o mesmo `localhost:<porta>`.
+ *
+ * @param hostPort porta já escolhida (com {@link freePort}): para o cliente conhecer o endereço ANTES de o broker existir.
  */
-export async function startTestKafka(): Promise<TestKafka> {
-  const port = await freePort();
+export async function startTestKafka(hostPort?: number): Promise<TestKafka> {
+  const port = hostPort ?? (await freePort());
   const container: StartedTestContainer = await new GenericContainer(
     KAFKA_TEST_IMAGE,
   )
@@ -62,7 +64,7 @@ export async function startTestKafka(): Promise<TestKafka> {
 }
 
 /** Pede ao SO uma porta livre (bind na porta 0) e a devolve. */
-function freePort(): Promise<number> {
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
