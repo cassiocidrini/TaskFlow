@@ -66,9 +66,9 @@
     "k8s:validate": "bash scripts/k8s/validate-manifests.sh"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1180.0",
-    "@aws-sdk/client-sqs": "^3.1180.0",
-    "@aws-sdk/lib-dynamodb": "^3.1180.0",
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-sqs": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.1193.0",
     "@confluentinc/kafka-javascript": "^1.11.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
